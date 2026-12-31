@@ -39,11 +39,17 @@
           <span id="hud-bites">0 BITES</span>
           <span aria-hidden="true">·</span>
           <span id="hud-misses">0 NEAR MISSES</span>
+          <span id="hud-streak" class="hud-streak" hidden>STREAK x2</span>
         </div>
         <div id="hud-trip-pill" class="hud-trip-pill">BRING 2.0 MG HOME PER TRIP</div>
       </header>
 
-      <!-- Top-center escalation badge (BUZZED / FLUSHED / FEVERISH) -->
+      <!-- Top-center escalation badge & sleek directional compass -->
+      <div id="compass-bar" class="compass-bar" hidden aria-hidden="true">
+        <div class="compass-center-tick"></div>
+        <div id="compass-blips" class="compass-blips"></div>
+      </div>
+
       <div id="escalation-badge" class="escalation-badge" hidden aria-live="polite">
         <span id="escalation-title" class="escalation-title">BUZZED</span>
         <span id="escalation-sub" class="escalation-sub">first blood</span>
@@ -136,6 +142,7 @@
           <h1 id="game-title" class="hero-title">MOSQUITO</h1>
           <p class="hero-sub">on a summer night</p>
           <p class="hero-lead">Dusk, in the suburbs. And she has not eaten in days.</p>
+          <p id="best-time-badge" class="best-time-badge" hidden></p>
           <div class="title-actions">
             <button id="btn-start" type="button" class="primary-btn">FLY IN</button>
             <span class="start-hint">or press <kbd>Enter</kbd> / <kbd>Space</kbd></span>

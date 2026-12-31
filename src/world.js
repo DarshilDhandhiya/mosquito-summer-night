@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import {
   createBlueSidingTexture,
+  createClockTexture,
+  createCurtainTexture,
   createGlowSpriteTexture,
   createGrassTexture,
   createMarqueeBannerTexture,
   createPaintingTexture,
   createPizzaTexture,
   createRugTexture,
+  createStarfieldSkyTexture,
+  createStonePathTexture,
   createTornScreenTexture,
   createTvTexture,
   createWoodFloorTexture,
@@ -70,29 +74,35 @@ export function buildWorld(scene) {
   tvLight.position.set(-4.8, 1.65, 0.5);
   scene.add(tvLight);
 
-  // Sky dome gradient
-  const skyGeo = new THREE.SphereGeometry(48, 24, 16);
-  const skyCanvas = document.createElement('canvas');
-  skyCanvas.width = 16;
-  skyCanvas.height = 256;
-  const sctx = skyCanvas.getContext('2d');
-  const sg = sctx.createLinearGradient(0, 0, 0, 256);
-  sg.addColorStop(0.0, '#0a1226');
-  sg.addColorStop(0.35, '#1b2c52');
-  sg.addColorStop(0.58, '#4e486e');
-  sg.addColorStop(0.76, '#c27a57');
-  sg.addColorStop(1.0, '#2a2433');
-  sctx.fillStyle = sg;
-  sctx.fillRect(0, 0, 16, 256);
-  const skyTex = new THREE.CanvasTexture(skyCanvas);
-  skyTex.colorSpace = THREE.SRGBColorSpace;
+  // Starfield twilight sky dome with drifting sunset clouds
+  const skyGeo = new THREE.SphereGeometry(48, 32, 20);
   const skyDome = new THREE.Mesh(
     skyGeo,
-    new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
+    new THREE.MeshBasicMaterial({ map: createStarfieldSkyTexture(), side: THREE.BackSide, fog: false })
   );
   worldGroup.add(skyDome);
 
-  // Exterior dusk lawn
+  // Glowing moon visible outside twilight sky
+  const moonMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(1.15, 20, 16),
+    new THREE.MeshBasicMaterial({ color: 0xfef3c7, fog: false })
+  );
+  moonMesh.position.set(-14, 14, -22);
+  worldGroup.add(moonMesh);
+  const moonHalo = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: createGlowSpriteTexture('rgba(254, 240, 138, 1)'),
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+      fog: false,
+    })
+  );
+  moonHalo.position.set(-14, 14, -22);
+  moonHalo.scale.set(9.5, 9.5, 1);
+  worldGroup.add(moonHalo);
+
+  // Exterior dusk lawn + stepping stone path
   const lawn = new THREE.Mesh(
     new THREE.PlaneGeometry(46, 24),
     new THREE.MeshStandardMaterial({ map: createGrassTexture(), roughness: 0.95 })
@@ -101,6 +111,14 @@ export function buildWorld(scene) {
   lawn.position.set(0, 0, 16.5);
   lawn.receiveShadow = true;
   worldGroup.add(lawn);
+
+  const stonePath = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.8, 6.2),
+    new THREE.MeshStandardMaterial({ map: createStonePathTexture(), roughness: 0.92 })
+  );
+  stonePath.rotation.x = -Math.PI / 2;
+  stonePath.position.set(0, 0.015, 9.4);
+  worldGroup.add(stonePath);
 
   // Wooden side fences outside
   const fenceMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1e, roughness: 0.9 });
@@ -259,9 +277,63 @@ export function buildWorld(scene) {
   tornScreen.position.set(0, 1.95, 5.08);
   worldGroup.add(tornScreen);
 
-  // Subtle exterior flower bushes right under the window
+  // Warm golden light spill beam pouring outward from the window
+  const lightSpill = new THREE.Mesh(
+    new THREE.ConeGeometry(2.1, 4.4, 18, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0xfde68a,
+      transparent: true,
+      opacity: 0.045,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  lightSpill.rotation.x = -Math.PI / 2;
+  lightSpill.position.set(0, 1.85, 7.15);
+  worldGroup.add(lightSpill);
+
+  // Soft billowing interior linen curtains flanking the window
+  const curtainMat = new THREE.MeshStandardMaterial({
+    map: createCurtainTexture(),
+    roughness: 0.95,
+    side: THREE.DoubleSide,
+  });
+  const curtains = [];
+  [-1.42, 1.42].forEach((cx, idx) => {
+    const c = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 2.35, 4, 8), curtainMat);
+    c.position.set(cx, 1.92, 4.78);
+    worldGroup.add(c);
+    curtains.push({ mesh: c, side: idx === 0 ? -1 : 1 });
+  });
+
+  // Hanging summer string lights draped along house eaves
+  const stringBulbMat = new THREE.MeshBasicMaterial({ color: 0xffe4a1 });
+  for (let i = -8; i <= 8; i++) {
+    const sx = i * 0.68;
+    const sag = Math.sin((Math.abs(sx) / 5.6) * Math.PI) * 0.24;
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 6), stringBulbMat);
+    bulb.position.set(sx, 3.05 - sag, 5.42);
+    worldGroup.add(bulb);
+    if (i % 4 === 0) {
+      const glow = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: createGlowSpriteTexture('rgba(254, 215, 130, 1)'),
+          transparent: true,
+          opacity: 0.42,
+          depthWrite: false,
+        })
+      );
+      glow.position.copy(bulb.position);
+      glow.scale.set(0.75, 0.75, 1);
+      worldGroup.add(glow);
+    }
+  }
+
+  // Subtle exterior flower bushes right under the window + glowing nectar drops
   const bushMat = new THREE.MeshStandardMaterial({ color: 0x264e32, roughness: 0.92 });
   const petalColors = [0xfda4af, 0xfbbf24, 0xf472b6, 0xfed7aa];
+  const nectarOrbs = [];
+  const nectarTex = createGlowSpriteTexture('rgba(94, 234, 212, 1)');
   for (let i = 0; i < 16; i++) {
     const bx = -4.2 + i * 0.56 + (Math.random() - 0.5) * 0.28;
     const bz = 5.75 + Math.random() * 1.45;
@@ -271,19 +343,47 @@ export function buildWorld(scene) {
     bush.scale.set(1.2, 0.95, 1.0);
     worldGroup.add(bush);
 
-    // Blossoms on each bush
+    // Multi-petal blossoms on each bush
     for (let f = 0; f < 3; f++) {
+      const fx = bx + (Math.random() - 0.5) * r * 1.1;
+      const fy = r * 1.15 + Math.random() * 0.35;
+      const fz = bz + (Math.random() - 0.5) * 0.35;
       const fMat = new THREE.MeshStandardMaterial({
         color: petalColors[(i + f) % petalColors.length],
         roughness: 0.65,
       });
-      const flower = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), fMat);
-      flower.position.set(
-        bx + (Math.random() - 0.5) * r * 1.1,
-        r * 1.15 + Math.random() * 0.35,
-        bz + (Math.random() - 0.5) * 0.35
+      const flower = new THREE.Group();
+      flower.position.set(fx, fy, fz);
+      for (let p = 0; p < 5; p++) {
+        const pa = (p / 5) * Math.PI * 2;
+        const pet = new THREE.Mesh(new THREE.SphereGeometry(0.055, 6, 5), fMat);
+        pet.scale.set(1.3, 0.45, 0.85);
+        pet.position.set(Math.cos(pa) * 0.065, 0, Math.sin(pa) * 0.065);
+        pet.rotation.y = -pa;
+        flower.add(pet);
+      }
+      const center = new THREE.Mesh(
+        new THREE.SphereGeometry(0.038, 6, 6),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a })
       );
+      flower.add(center);
       worldGroup.add(flower);
+
+      // Select blossoms hold a glowing nectar drop for quick Dart refill!
+      if (f === 0 && (i === 4 || i === 7 || i === 10 || i === 12)) {
+        const orb = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: nectarTex,
+            transparent: true,
+            opacity: 0.9,
+            depthWrite: false,
+          })
+        );
+        orb.position.set(fx, fy + 0.25, fz);
+        orb.scale.set(0.32, 0.32, 1);
+        worldGroup.add(orb);
+        nectarOrbs.push({ sprite: orb, base: new THREE.Vector3(fx, fy + 0.25, fz), cooldown: 0 });
+      }
     }
   }
 
@@ -415,6 +515,82 @@ export function buildWorld(scene) {
   );
   pizza.position.set(-0.76, 0.575, 0.42);
   worldGroup.add(pizza);
+  const pizzaPos = new THREE.Vector3(-0.76, 0.65, 0.42);
+
+  // Soda cans & TV remote on coffee table
+  const canColors = [0xdc2626, 0x2563eb];
+  canColors.forEach((col, i) => {
+    const can = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.048, 0.048, 0.145, 12),
+      new THREE.MeshStandardMaterial({ color: col, metalness: 0.55, roughness: 0.3 })
+    );
+    can.position.set(-0.62 + i * 0.18, 0.59, 1.05 + i * 0.12);
+    worldGroup.add(can);
+  });
+  const remote = new THREE.Mesh(
+    new THREE.BoxGeometry(0.075, 0.022, 0.22),
+    new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.5 })
+  );
+  remote.position.set(-0.95, 0.53, 1.12);
+  remote.rotation.y = 0.4;
+  worldGroup.add(remote);
+
+  // Spinning ceiling fan overhead (interactive gentle knockback hazard!)
+  const fanGroup = new THREE.Group();
+  fanGroup.position.set(0.2, 3.44, 0.5);
+  const fanRod = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.04, 0.04, 0.38, 10),
+    new THREE.MeshStandardMaterial({ color: 0x292524, metalness: 0.4, roughness: 0.5 })
+  );
+  fanRod.position.y = 0.18;
+  fanGroup.add(fanRod);
+  const fanHub = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.18, 0.09, 14),
+    new THREE.MeshStandardMaterial({ color: 0x57534e, metalness: 0.5, roughness: 0.4 })
+  );
+  fanGroup.add(fanHub);
+  const bladeMat = new THREE.MeshStandardMaterial({ color: 0x5c3c24, roughness: 0.65 });
+  for (let b = 0; b < 4; b++) {
+    const ba = (b / 4) * Math.PI * 2;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.028, 0.2), bladeMat);
+    blade.position.set(Math.cos(ba) * 0.68, 0, Math.sin(ba) * 0.68);
+    blade.rotation.y = -ba;
+    blade.rotation.x = 0.1;
+    fanGroup.add(blade);
+  }
+  worldGroup.add(fanGroup);
+  const fanCenter = new THREE.Vector3(0.2, 3.44, 0.5);
+
+  // Glowing digital wall clock above dining nook
+  const wallClock = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.95, 0.46),
+    new THREE.MeshBasicMaterial({ map: createClockTexture('21:47') })
+  );
+  wallClock.position.set(-3.4, 2.75, -5.85);
+  worldGroup.add(wallClock);
+
+  // Interior warm floating dust motes
+  const dustMotes = [];
+  const dustTex = createGlowSpriteTexture('rgba(255, 236, 179, 1)');
+  for (let i = 0; i < 28; i++) {
+    const sp = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: dustTex,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+      })
+    );
+    const base = new THREE.Vector3(
+      (Math.random() - 0.5) * 9.5,
+      0.7 + Math.random() * 2.5,
+      -4.2 + Math.random() * 8.4
+    );
+    sp.position.copy(base);
+    sp.scale.setScalar(0.065 + Math.random() * 0.055);
+    worldGroup.add(sp);
+    dustMotes.push({ sprite: sp, base, phase: Math.random() * Math.PI * 2 });
+  }
 
   // Armchair near right wall / lamp
   const chairMat = new THREE.MeshStandardMaterial({ color: 0x8b6e58, roughness: 0.9 });
@@ -589,11 +765,39 @@ export function buildWorld(scene) {
     { minX: -1.85, maxX: 0.65, minY: 0, maxY: 0.88, minZ: -4.8, maxZ: -3.4 }, // dining table
   ];
 
-  const update = (t, { feverish, breathMode }) => {
+  const update = (t, dt, { feverish, breathMode }) => {
     tvCtrl.update(t);
 
     // Subtle sleeping breath on the orange dog
     dogBody.scale.y = 0.54 + Math.sin(t * 1.6) * 0.03;
+
+    // Spinning ceiling fan (accelerates slightly during FEVERISH!)
+    fanGroup.rotation.y += (feverish ? 4.4 : 2.3) * dt;
+
+    // Soft billowing curtains by the torn screen
+    for (const c of curtains) {
+      c.mesh.rotation.y = Math.sin(t * 0.8 + c.side) * 0.08 * c.side;
+      c.mesh.rotation.z = Math.sin(t * 0.6) * 0.025 * c.side;
+    }
+
+    // Interior golden dust motes
+    for (const d of dustMotes) {
+      d.sprite.position.x = d.base.x + Math.sin(t * 0.25 + d.phase) * 0.3;
+      d.sprite.position.y = d.base.y + Math.cos(t * 0.3 + d.phase) * 0.18;
+      d.sprite.material.opacity = feverish ? 0.38 : 0.2;
+    }
+
+    // Exterior nectar orb respawn & pulse
+    for (const orb of nectarOrbs) {
+      if (orb.cooldown > 0) {
+        orb.cooldown -= dt;
+        orb.sprite.visible = false;
+      } else {
+        orb.sprite.visible = true;
+        orb.sprite.position.y = orb.base.y + Math.sin(t * 2.4 + orb.base.x) * 0.07;
+        orb.sprite.material.opacity = 0.7 + Math.sin(t * 3.5 + orb.base.x) * 0.25;
+      }
+    }
 
     // Sock scent wisps drift upward
     for (const w of sockWisps) {
@@ -626,6 +830,11 @@ export function buildWorld(scene) {
 
   return {
     dogTargetPos,
+    dogGroup,
+    pizzaPos,
+    fanCenter,
+    zapperPos: zapperGroup.position,
+    nectarOrbs,
     socksPos: new THREE.Vector3(2.6, 0.35, -1.6),
     obstacles,
     update,

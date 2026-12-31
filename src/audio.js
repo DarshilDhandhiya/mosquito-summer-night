@@ -11,6 +11,7 @@ export class SoundEngine {
     this.zapperGain = null;
     this.heartbeatTimer = 0;
     this.slurpTimer = 0;
+    this.cricketTimer = 0;
     this.voices = [];
     this.ready = false;
 
@@ -99,7 +100,7 @@ export class SoundEngine {
     return this.muted;
   }
 
-  updateContinuous(dt, { playing, speed, drinking, carriedMg, dangerLevel, feverish }) {
+  updateContinuous(dt, { playing, speed, drinking, carriedMg, dangerLevel, feverish, outside }) {
     if (!this.ready || !this.ctx) return;
     const now = this.ctx.currentTime;
 
@@ -107,6 +108,13 @@ export class SoundEngine {
       this.buzzGain.gain.setTargetAtTime(0, now, 0.12);
       this.zapperGain.gain.setTargetAtTime(0, now, 0.2);
       return;
+    }
+
+    // Soft summer night crickets chorus (louder outside, softer indoors)
+    this.cricketTimer += dt;
+    if (this.cricketTimer >= (outside ? 0.55 : 1.05) + Math.random() * 0.25) {
+      this.cricketTimer = 0;
+      this.playCricketChirp(outside ? 0.045 : 0.014);
     }
 
     // Wing pitch shifts with flight speed and carried blood weight
@@ -293,6 +301,98 @@ export class SoundEngine {
     g.connect(this.master);
     osc.start(now);
     osc.stop(now + 0.05);
+  }
+
+  playCricketChirp(volume = 0.035) {
+    if (!this.ready || !this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(3850 + Math.random() * 260, now + i * 0.055);
+      g.gain.setValueAtTime(0.0001, now + i * 0.055);
+      g.gain.linearRampToValueAtTime(volume, now + i * 0.055 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.055 + 0.045);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(now + i * 0.055);
+      osc.stop(now + i * 0.055 + 0.05);
+    }
+  }
+
+  playStreakChime(level = 2) {
+    if (!this.ready || !this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const base = 587 + Math.min(level, 5) * 90;
+    [base, base * 1.25].forEach((freq, i) => {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + i * 0.06);
+      g.gain.setValueAtTime(0.0001, now + i * 0.06);
+      g.gain.linearRampToValueAtTime(0.11, now + i * 0.06 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.06 + 0.28);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(now + i * 0.06);
+      osc.stop(now + i * 0.06 + 0.3);
+    });
+  }
+
+  playDogRuff() {
+    if (!this.ready || !this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.exponentialRampToValueAtTime(95, now + 0.14);
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 520;
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.14, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    osc.connect(f);
+    f.connect(g);
+    g.connect(this.master);
+    osc.start(now);
+    osc.stop(now + 0.2);
+  }
+
+  playZap() {
+    if (!this.ready || !this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(920, now + 0.08);
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc.connect(g);
+    g.connect(this.master);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
+  playNectarSparkle() {
+    if (!this.ready || !this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    [880, 1175, 1568].forEach((freq, i) => {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.04);
+      g.gain.setValueAtTime(0.0001, now + i * 0.04);
+      g.gain.linearRampToValueAtTime(0.085, now + i * 0.04 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.04 + 0.24);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(now + i * 0.04);
+      osc.stop(now + i * 0.04 + 0.26);
+    });
   }
 
   speak(text, { speaker = 'narrator', force = false } = {}) {

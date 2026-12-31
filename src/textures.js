@@ -311,3 +311,125 @@ export function createGlowSpriteTexture(colorHex) {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+export function createCurtainTexture() {
+  const { canvas, ctx } = makeCanvas(256, 512);
+  ctx.fillStyle = '#e7dfd3';
+  ctx.fillRect(0, 0, 256, 512);
+  for (let x = 0; x < 256; x += 28) {
+    const g = ctx.createLinearGradient(x, 0, x + 28, 0);
+    g.addColorStop(0, 'rgba(92, 78, 62, 0.24)');
+    g.addColorStop(0.5, 'rgba(255, 252, 244, 0.16)');
+    g.addColorStop(1, 'rgba(92, 78, 62, 0.24)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 0, 28, 512);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createClockTexture(timeStr = '21:47') {
+  const { canvas, ctx } = makeCanvas(256, 128);
+  ctx.fillStyle = '#0b1220';
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 248, 120);
+  ctx.fillStyle = '#38bdf8';
+  ctx.shadowColor = '#38bdf8';
+  ctx.shadowBlur = 16;
+  ctx.font = '700 62px Inter, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(timeStr, 128, 66);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createZzzTexture() {
+  const { canvas, ctx } = makeCanvas(128, 128);
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.font = 'italic 700 84px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(224, 242, 254, 0.92)';
+  ctx.shadowColor = 'rgba(56, 189, 248, 0.8)';
+  ctx.shadowBlur = 12;
+  ctx.fillText('z', 64, 68);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createStarfieldSkyTexture() {
+  const { canvas, ctx } = makeCanvas(1024, 512);
+  const sg = ctx.createLinearGradient(0, 0, 0, 512);
+  sg.addColorStop(0.0, '#050916');
+  sg.addColorStop(0.28, '#0f1b38');
+  sg.addColorStop(0.5, '#253359');
+  sg.addColorStop(0.66, '#6d4e6b');
+  sg.addColorStop(0.78, '#c87c54');
+  sg.addColorStop(0.86, '#563c3e');
+  sg.addColorStop(1.0, '#181822');
+  ctx.fillStyle = sg;
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // Twinkling twilight stars in upper sky
+  for (let i = 0; i < 260; i++) {
+    const x = Math.random() * 1024;
+    const y = Math.random() * 270;
+    const r = 0.6 + Math.random() * 1.5;
+    const alpha = (1 - y / 285) * (0.35 + Math.random() * 0.65);
+    ctx.fillStyle = `rgba(255, 248, 224, ${alpha.toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Soft purple-peach sunset clouds along horizon
+  for (let c = 0; c < 18; c++) {
+    const cx = Math.random() * 1024;
+    const cy = 260 + Math.random() * 90;
+    const rw = 55 + Math.random() * 120;
+    const rh = 12 + Math.random() * 18;
+    const cg = ctx.createRadialGradient(cx, cy, 4, cx, cy, rw);
+    cg.addColorStop(0, 'rgba(253, 186, 116, 0.22)');
+    cg.addColorStop(0.6, 'rgba(139, 92, 128, 0.12)');
+    cg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rw, rh, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createStonePathTexture() {
+  const { canvas, ctx } = makeCanvas(256, 256);
+  ctx.fillStyle = '#203628';
+  ctx.fillRect(0, 0, 256, 256);
+  const stones = [
+    [60, 56, 48, 34], [176, 62, 52, 36],
+    [118, 128, 62, 38],
+    [54, 198, 50, 32], [180, 202, 54, 34],
+  ];
+  for (const [x, y, rx, ry] of stones) {
+    ctx.fillStyle = '#5c5852';
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  return tex;
+}

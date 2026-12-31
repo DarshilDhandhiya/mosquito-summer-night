@@ -60,9 +60,14 @@ export class MosquitoGame {
     this.totalDrunkMg = 0;
     this.bites = 0;
     this.nearMisses = 0;
+    this.streak = 0;
+    this.lastBittenId = null;
     this.escalation = 'none'; // none | buzzed | flushed | feverish
     this.lightsTriggered = false;
     this.slappedBy = 'GRANDPA';
+    this.shakeTime = 0;
+    this.fovKick = 0;
+    this.bestTimeSec = Number(localStorage.getItem('mosquito_best_time') || 0) || null;
 
     // Flags for one-shot narrative lines
     this.heard = {
@@ -71,6 +76,9 @@ export class MosquitoGame {
       firstBite: false,
       socks: false,
       dog: false,
+      pizza: false,
+      fan: false,
+      zapper: false,
       away: false,
       flushed: false,
       feverish: false,
@@ -116,9 +124,19 @@ export class MosquitoGame {
     this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
     this.bindEvents();
+    this.updateBestTimeDisplay();
     this.showTitleSubtitle();
     this.loop = this.loop.bind(this);
     requestAnimationFrame(this.loop);
+  }
+
+  updateBestTimeDisplay() {
+    if (this.bestTimeSec && this.dom.bestTimeBadge) {
+      this.dom.bestTimeBadge.textContent = `BEST ESCAPE · ${formatTime(this.bestTimeSec)}`;
+      this.dom.bestTimeBadge.hidden = false;
+    } else if (this.dom.bestTimeBadge) {
+      this.dom.bestTimeBadge.hidden = true;
+    }
   }
 
   bindEvents() {
@@ -213,8 +231,12 @@ export class MosquitoGame {
     this.totalDrunkMg = 0;
     this.bites = 0;
     this.nearMisses = 0;
+    this.streak = 0;
+    this.lastBittenId = null;
     this.escalation = 'none';
     this.lightsTriggered = false;
+    this.shakeTime = 0;
+    this.fovKick = 0;
     this.dartEnergy = 1;
     this.dartCooldown = 0;
     this.lockedTarget = null;
@@ -250,6 +272,7 @@ export class MosquitoGame {
     this.dom.endOverlay.classList.remove('victory');
     this.dom.hudTopLeft.hidden = false;
     this.dom.hudBottom.hidden = false;
+    this.dom.compassBar.hidden = false;
     this.dom.crosshairWrap.hidden = false;
     this.dom.btnPause.hidden = false;
     this.dom.escalationBadge.hidden = true;
@@ -316,6 +339,7 @@ export class MosquitoGame {
     this.dartEnergy = Math.max(0, this.dartEnergy - 0.42);
     this.dartCooldown = 0.28;
     this.dartFlash = 0.25;
+    this.fovKick = 8.5;
     this.sound.playDart();
 
     // Determine dash direction from pressed keys or backward-away from threat
@@ -361,10 +385,22 @@ export class MosquitoGame {
 
   finishBite() {
     if (!this.drinkingTarget) return;
+    const npc = this.drinkingTarget;
     const gained = this.carriedMg - this.drinkingBiteStartMg;
     if (gained >= 0.15) {
       this.bites += 1;
-      this.showDelta(`+${gained.toFixed(1)} mg`);
+      if (this.lastBittenId && this.lastBittenId !== npc.id) {
+        this.streak = Math.min(5, this.streak + 1);
+        const bonus = 0.3;
+        this.carriedMg += bonus;
+        this.totalDrunkMg += bonus;
+        this.sound.playStreakChime(this.streak);
+        this.showDelta(`STREAK x${this.streak} · +${(gained + bonus).toFixed(1)} mg`);
+      } else {
+        this.streak = 1;
+        this.showDelta(`+${gained.toFixed(1)} mg`);
+      }
+      this.lastBittenId = npc.id;
     }
     this.drinkingTarget = null;
   }
@@ -487,10 +523,12 @@ export class MosquitoGame {
 
     this.dom.hudTopLeft.hidden = true;
     this.dom.hudBottom.hidden = true;
+    this.dom.compassBar.hidden = true;
     this.dom.crosshairWrap.hidden = true;
     this.dom.escalationBadge.hidden = true;
     this.dom.btnPause.hidden = true;
     this.dom.markersLayer.innerHTML = '';
+    this.markerEls.clear();
 
     this.dom.endOverlay.classList.remove('victory');
     this.dom.endModeLine.textContent = `DAILY · Carry ${(this.homeMg + this.carriedMg).toFixed(1)} / ${GOAL_MG.toFixed(1)} mg & escape`;
@@ -508,15 +546,30 @@ export class MosquitoGame {
   triggerVictory() {
     this.mode = 'victory';
     if (document.pointerLockElement) document.exitPointerLock();
+    const isNewBest = !this.bestTimeSec || this.elapsed < this.bestTimeSec;
+    if (isNewBest) {
+      this.bestTimeSec = this.elapsed;
+      try {
+        localStorage.setItem('mosquito_best_time', String(this.elapsed));
+      } catch {
+        // ignore storage errors
+      }
+      this.updateBestTimeDisplay();
+    }
+
     this.dom.hudTopLeft.hidden = true;
     this.dom.hudBottom.hidden = true;
+    this.dom.compassBar.hidden = true;
     this.dom.crosshairWrap.hidden = true;
     this.dom.escalationBadge.hidden = true;
     this.dom.btnPause.hidden = true;
     this.dom.markersLayer.innerHTML = '';
+    this.markerEls.clear();
 
     this.dom.endOverlay.classList.add('victory');
-    this.dom.endModeLine.textContent = `DAILY · ${GOAL_MG.toFixed(1)} / ${GOAL_MG.toFixed(1)} mg home`;
+    this.dom.endModeLine.textContent = isNewBest
+      ? `NEW BEST · ${GOAL_MG.toFixed(1)} / ${GOAL_MG.toFixed(1)} mg home`
+      : `DAILY · ${GOAL_MG.toFixed(1)} / ${GOAL_MG.toFixed(1)} mg home`;
     this.dom.endLived.textContent = `ESCAPED IN ${formatShortTime(this.elapsed)}`;
     this.dom.endTitle.textContent = 'NIGHT SURVIVED';
     this.dom.statBlood.textContent = `${this.totalDrunkMg.toFixed(1)} mg`;
@@ -623,15 +676,17 @@ export class MosquitoGame {
       this.pos.lerp(hoverPos, Math.min(1, dt * 8));
       this.vel.multiplyScalar(0.75);
 
-      // Drain blood smoothly
-      const gain = npc.drinkRate * dt;
+      // Drain blood smoothly (bonus speed & stealth when target is drowsy & snoring!)
+      const isDrowsy = npc.drowsy && this.escalation !== 'feverish' && npc.awareness < 0.35;
+      const gain = npc.drinkRate * (isDrowsy ? 1.35 : 1.0) * dt;
       this.carriedMg += gain;
       this.totalDrunkMg += gain;
       npc.irritation = Math.min(1, npc.irritation + dt * 0.55);
 
-      // Raise awareness faster when flushed / feverish
+      // Raise awareness faster when flushed / feverish; slower when asleep
       const escMult = this.escalation === 'feverish' ? 1.55 : this.escalation === 'flushed' ? 1.25 : 1.0;
-      npc.awareness = Math.min(1, npc.awareness + npc.awarenessRate * escMult * dt);
+      const drowsyMult = isDrowsy ? 0.5 : 1.0;
+      npc.awareness = Math.min(1, npc.awareness + npc.awarenessRate * escMult * drowsyMult * dt);
 
       if (npc.awareness >= 1.0 && !this.slapThreat && npc.slapCooldown <= 0) {
         this.startSlapThreat(npc);
@@ -685,14 +740,63 @@ export class MosquitoGame {
       this.say('A torn screen is an open door. Hold R to follow their breath.', 'narrator', 4.6);
     }
 
-    // Easter eggs: sleeping dog & old socks!
+    // Easter eggs: sleeping dog, old socks, and pepperoni pizza!
     if (!this.heard.dog && this.pos.distanceTo(this.world.dogTargetPos) < 1.15) {
       this.heard.dog = true;
+      this.sound.playDogRuff();
       this.say('Not the dog. Far too much fur.', 'narrator', 3.6);
     }
     if (!this.heard.socks && this.pos.distanceTo(this.world.socksPos) < 1.3) {
       this.heard.socks = true;
       this.say('Ah. Old socks. To her, this is perfume.', 'narrator', 4.2);
+    }
+    if (!this.heard.pizza && this.pos.distanceTo(this.world.pizzaPos) < 1.05) {
+      this.heard.pizza = true;
+      this.say('Pepperoni. Tempting, but wrong species.', 'narrator', 3.6);
+    }
+
+    // Collect exterior glowing flower nectar drops for instant +100% DART!
+    for (const orb of this.world.nectarOrbs) {
+      if (orb.cooldown <= 0 && this.pos.distanceTo(orb.base) < 0.72) {
+        orb.cooldown = 14;
+        this.dartEnergy = 1.0;
+        this.sound.playNectarSparkle();
+        this.showDelta('NECTAR · FULL DART!');
+      }
+    }
+
+    // Interactive hazard: spinning ceiling fan gentle knockback
+    const fanDist = this.pos.distanceTo(this.world.fanCenter);
+    if (fanDist < 1.25 && Math.abs(this.pos.y - this.world.fanCenter.y) < 0.42) {
+      const push = this.pos.clone().sub(this.world.fanCenter).normalize();
+      push.y = -0.65;
+      this.vel.copy(push.multiplyScalar(5.8));
+      this.shakeTime = 0.24;
+      this.sound.playDart();
+      if (!this.heard.fan) {
+        this.heard.fan = true;
+        this.say('Whoa! Easy around the ceiling fan.', 'narrator', 3.2);
+      }
+    }
+
+    // Outdoor bug zapper subtle pull during FEVERISH
+    if (this.escalation === 'feverish') {
+      const zapDist = this.pos.distanceTo(this.world.zapperPos);
+      if (zapDist < 2.3 && this.pos.z > WINDOW_PORTAL.z) {
+        const pull = this.world.zapperPos.clone().sub(this.pos).normalize();
+        this.vel.addScaledVector(pull, (2.3 - zapDist) * 1.9 * dt);
+        if (zapDist < 0.72) {
+          this.sound.playZap();
+          this.vel.copy(pull.multiplyScalar(-5.4));
+          this.shakeTime = 0.3;
+          this.dangerFlashTimer = 0.38;
+          this.showDelta('ZAPPED! WATCH OUT');
+          if (!this.heard.zapper) {
+            this.heard.zapper = true;
+            this.say('Careful! That pretty purple glow bites back.', 'narrator', 3.8);
+          }
+        }
+      }
     }
 
     // Update active slap threat countdown & giant swinging hand animation
@@ -732,11 +836,30 @@ export class MosquitoGame {
     // Check banking blood outside through torn screen
     this.bankBloodIfOutside();
 
-    // Update camera transform with gentle mosquito hover bob
+    // Smooth FOV kick during Shift dart
+    if (this.fovKick > 0) {
+      this.fovKick = Math.max(0, this.fovKick - dt * 22);
+    }
+    const targetFov = this.reducedMotion ? 64 : 64 + this.fovKick;
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov = targetFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    // Update camera transform with gentle mosquito hover bob & micro-shake
     const bobAmp = this.drinkingTarget || this.reducedMotion ? 0 : 0.016;
+    let sx = 0;
+    let sy = 0;
+    if (this.shakeTime > 0) {
+      this.shakeTime = Math.max(0, this.shakeTime - dt);
+      if (!this.reducedMotion) {
+        sx = (Math.random() - 0.5) * 0.09 * this.shakeTime * 3;
+        sy = (Math.random() - 0.5) * 0.09 * this.shakeTime * 3;
+      }
+    }
     this.camera.position.set(
-      this.pos.x,
-      this.pos.y + Math.sin(t * 4.2) * bobAmp,
+      this.pos.x + sx,
+      this.pos.y + Math.sin(t * 4.2) * bobAmp + sy,
       this.pos.z
     );
     const euler = new THREE.Euler(this.pitch, this.yaw, this.reducedMotion ? 0 : this.roll, 'YXZ');
@@ -745,7 +868,7 @@ export class MosquitoGame {
     // Update 3D subsystems & continuous audio
     const speed = this.vel.length();
     this.rig.update(t, { speed, drinking: Boolean(this.drinkingTarget), carriedMg: this.carriedMg });
-    this.world.update(t, { feverish: this.escalation === 'feverish', breathMode });
+    this.world.update(t, dt, { feverish: this.escalation === 'feverish', breathMode });
     this.chars.updateNPCs(t, dt, { breathMode, feverish: this.escalation === 'feverish' });
 
     const maxDanger = this.slapThreat
@@ -760,9 +883,11 @@ export class MosquitoGame {
       carriedMg: this.carriedMg,
       dangerLevel: maxDanger,
       feverish: this.escalation === 'feverish',
+      outside: this.pos.z > WINDOW_PORTAL.z,
     });
 
     this.updateHud(breathMode, maxDanger);
+    this.updateCompass(breathMode);
     this.updateMarkers(breathMode);
   }
 
@@ -782,6 +907,12 @@ export class MosquitoGame {
     this.dom.hudHome.textContent = `${this.homeMg.toFixed(1)} / ${GOAL_MG.toFixed(1)} mg home`;
     this.dom.hudBites.textContent = `${this.bites} BITE${this.bites === 1 ? '' : 'S'}`;
     this.dom.hudMisses.textContent = `${this.nearMisses} NEAR MISS${this.nearMisses === 1 ? '' : 'ES'}`;
+    if (this.streak >= 2) {
+      this.dom.hudStreak.hidden = false;
+      this.dom.hudStreak.textContent = `STREAK x${this.streak}`;
+    } else {
+      this.dom.hudStreak.hidden = true;
+    }
 
     const needed = Math.max(0.05, GOAL_MG - this.homeMg);
     const readyOut = this.carriedMg >= MIN_TRIP_MG || this.carriedMg >= needed;
@@ -815,7 +946,11 @@ export class MosquitoGame {
       } else if (this.lockedTarget) {
         this.dom.actionPrompt.hidden = false;
         this.dom.actionKey.textContent = 'HOLD F / CLICK';
-        this.dom.actionText.textContent = `LAND ON ${this.lockedTarget.biteLabel}`;
+        const drowsyTag =
+          this.lockedTarget.drowsy && this.escalation !== 'feverish' && this.lockedTarget.awareness < 0.35
+            ? ' · SLEEPING (1.35×)'
+            : '';
+        this.dom.actionText.textContent = `LAND ON ${this.lockedTarget.biteLabel}${drowsyTag}`;
       } else {
         this.dom.actionPrompt.hidden = true;
       }
@@ -856,6 +991,41 @@ export class MosquitoGame {
   hideMarker(id) {
     const el = this.markerEls.get(id);
     if (el) el.hidden = true;
+  }
+
+  updateCompass(breathMode) {
+    const container = this.dom.compassBlips;
+    container.innerHTML = '';
+    const fwdX = -Math.sin(this.yaw);
+    const fwdZ = -Math.cos(this.yaw);
+    const rightX = Math.cos(this.yaw);
+    const rightZ = -Math.sin(this.yaw);
+
+    const addBlip = (worldPos, cls) => {
+      const dx = worldPos.x - this.pos.x;
+      const dz = worldPos.z - this.pos.z;
+      const fwdDot = dx * fwdX + dz * fwdZ;
+      const rightDot = dx * rightX + dz * rightZ;
+      const angle = Math.atan2(rightDot, fwdDot); // -PI..PI
+      const norm = THREE.MathUtils.clamp(angle / (Math.PI * 0.72), -1, 1);
+      const leftPct = 50 + norm * 46;
+      const dot = document.createElement('span');
+      dot.className = `compass-blip ${cls}`;
+      dot.style.left = `${leftPct.toFixed(1)}%`;
+      container.appendChild(dot);
+    };
+
+    for (const npc of this.chars.npcs) {
+      const hp = npc.getHeadWorldPos(this.tempVec);
+      const isDrowsy = npc.drowsy && this.escalation !== 'feverish' && npc.awareness < 0.35;
+      addBlip(hp, isDrowsy ? 'drowsy' : '');
+    }
+    if (breathMode) addBlip(this.world.socksPos, 'sock');
+
+    const needed = Math.max(0.05, GOAL_MG - this.homeMg);
+    if (this.carriedMg >= MIN_TRIP_MG || this.carriedMg >= needed || this.pos.z > WINDOW_PORTAL.z) {
+      addBlip(new THREE.Vector3(WINDOW_PORTAL.x, WINDOW_PORTAL.y, WINDOW_PORTAL.z), 'exit');
+    }
   }
 
   updateMarkers(breathMode) {
@@ -915,10 +1085,10 @@ export class MosquitoGame {
       this.titleTime += dt;
       const sway = this.reducedMotion ? 0 : Math.sin(this.titleTime * 0.42) * 0.45;
       const bob = this.reducedMotion ? 0 : Math.cos(this.titleTime * 0.65) * 0.09;
-      this.camera.position.set(sway, 2.15 + bob, 10.6);
-      this.camera.lookAt(0, 2.48, 4.8);
+      this.camera.position.set(sway, 2.02 + bob, 11.4);
+      this.camera.lookAt(0, 2.15, 4.8);
       this.rig.update(this.titleTime, { speed: 0.4, drinking: false, carriedMg: 0 });
-      this.world.update(this.titleTime, { feverish: false, breathMode: false });
+      this.world.update(this.titleTime, dt, { feverish: false, breathMode: false });
       this.chars.updateNPCs(this.titleTime, dt, { breathMode: false, feverish: false });
       this.sound.updateContinuous(dt, {
         playing: false,
@@ -927,6 +1097,7 @@ export class MosquitoGame {
         carriedMg: 0,
         dangerLevel: 0,
         feverish: false,
+        outside: true,
       });
     } else if (this.mode === 'playing') {
       this.updatePlaying(dt, now * 0.001);

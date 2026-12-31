@@ -6,11 +6,12 @@ Fly through the torn window screen at dusk, follow their breath to locate warm s
 
 ## Features
 
-- Dusk suburban house exterior with flower bushes, fireflies, glowing rooftop marquee banner, torn window screen portal, and outdoor bug zapper
-- Living room interior with TV wall, dining nook, rug, couch, pizza on coffee table, floor lamp, sleeping orange dog, and old socks easter egg
-- Articulated NPCs (**Grandpa**, **Aunty**, **Marcus**, **Uncle**) with breathing, fidgeting, scratching reactions, warm-skin bite spots, and giant 3D slapping hand
-- Escalation states: **BUZZED** → **FLUSHED** → **FEVERISH** (lights turn on and bug zapper powers up)
-- Procedural **Web Audio** sound engine (wing buzz, heartbeat, slurp, dart whoosh, slap crack, light switch, zapper hum, banking chime) + whispered **Web Speech API** narrator and subtitles
+- Starfield dusk sky with moon, sunset clouds, stepping-stone garden path, fireflies, hanging string fairy lights, multi-petal flowers with **nectar orbs** (`+100% DART` refill), glowing rooftop marquee banner, torn window screen portal, and outdoor bug zapper
+- Lived-in living room with billowing curtains, spinning ceiling fan hazard, floating golden dust motes, glowing `21:47` digital wall clock, TV wall, dining nook, rug, couch, pizza/soda cans/remote on coffee table, floor lamp, sleeping orange dog, and old socks easter egg
+- Upgraded NPCs (**Grandpa** with round glasses & snores, **Aunty**, **Marcus** with glowing phone, sleepy **Uncle**) with eyebrows that tilt angrily as awareness rises, noses, ears, floating `z` snores, warm-skin bite spots, and giant 3D slapping hand
+- **Compass radar bar**, **sleepy sip bonus (`1.35×` speed, half awareness)**, **variety `STREAK` combos (`+0.3 mg` bonus)**, **FOV dart kick**, micro screen shake, and saved **Best Escape Time** (`localStorage`)
+- Escalation states: **BUZZED** → **FLUSHED** → **FEVERISH** (lights turn on and bug zapper pulls/zaps outside)
+- Procedural **Web Audio** sound engine (wing buzz, summer night crickets, heartbeat, slurp, dart whoosh, slap crack, dog ruff, zapper hum, nectar sparkle, streak chimes, light switch, banking chime) + whispered **Web Speech API** narrator and subtitles
 - Full **keyboard controls** plus optional mouse look
 
 ## Controls

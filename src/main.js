@@ -14,7 +14,11 @@ const dom = {
   hudHome: document.getElementById('hud-home'),
   hudBites: document.getElementById('hud-bites'),
   hudMisses: document.getElementById('hud-misses'),
+  hudStreak: document.getElementById('hud-streak'),
   hudTripPill: document.getElementById('hud-trip-pill'),
+  compassBar: document.getElementById('compass-bar'),
+  compassBlips: document.getElementById('compass-blips'),
+  bestTimeBadge: document.getElementById('best-time-badge'),
 
   escalationBadge: document.getElementById('escalation-badge'),
   escalationTitle: document.getElementById('escalation-title'),

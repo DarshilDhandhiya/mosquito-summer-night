@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createGlowSpriteTexture } from './textures.js';
+import { createGlowSpriteTexture, createZzzTexture } from './textures.js';
 
 function createHumanNPC(config) {
   const {
@@ -14,6 +14,8 @@ function createHumanNPC(config) {
     hairColor,
     bald = false,
     ponytail = false,
+    glasses = false,
+    drowsy = false,
     hasPhone = false,
     legsExtended = true,
     biteOffset,
@@ -68,11 +70,45 @@ function createHumanNPC(config) {
 
   // Eyes (facing +Z locally)
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
-  [-0.066, 0.066].forEach((ex) => {
+  const brows = [];
+  [-0.066, 0.066].forEach((ex, bi) => {
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), eyeMat);
     eye.position.set(ex, 0.015, 0.185);
     headPivot.add(eye);
+
+    const brow = new THREE.Mesh(
+      new THREE.BoxGeometry(0.052, 0.014, 0.014),
+      hairMat
+    );
+    brow.position.set(ex, 0.058, 0.188);
+    headPivot.add(brow);
+    brows.push({ mesh: brow, side: bi === 0 ? -1 : 1 });
   });
+
+  // Ears & subtle nose
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), skinMat);
+  nose.scale.set(0.85, 1.15, 1.1);
+  nose.position.set(0, -0.02, 0.195);
+  headPivot.add(nose);
+  [-0.19, 0.19].forEach((ex) => {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 6), skinMat);
+    ear.scale.set(0.45, 0.9, 0.72);
+    ear.position.set(ex, 0.0, 0.0);
+    headPivot.add(ear);
+  });
+
+  // Glasses for Grandpa!
+  if (glasses) {
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.7, roughness: 0.25 });
+    [-0.068, 0.068].forEach((gx) => {
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.006, 6, 16), rimMat);
+      rim.position.set(gx, 0.014, 0.196);
+      headPivot.add(rim);
+    });
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.007, 0.007), rimMat);
+    bridge.position.set(0, 0.018, 0.196);
+    headPivot.add(bridge);
+  }
 
   if (!bald) {
     const hairCap = new THREE.Mesh(
@@ -148,6 +184,21 @@ function createHumanNPC(config) {
     breathSprites.push({ sprite: sp, phase: i * 0.9 });
   }
 
+  // Floating "z" snore sprites for drowsy bonus targets
+  const zSprites = [];
+  if (drowsy) {
+    const zTex = createZzzTexture();
+    for (let i = 0; i < 3; i++) {
+      const zSp = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: zTex, transparent: true, opacity: 0.75, depthWrite: false })
+      );
+      zSp.position.set(0.16 + i * 0.08, 1.55 + i * 0.18, 0.12);
+      zSp.scale.setScalar(0.16 + i * 0.04);
+      group.add(zSp);
+      zSprites.push({ sprite: zSp, phase: i * 0.65 });
+    }
+  }
+
   // Target anchor marker (world space computed dynamically)
   const localAnchor = biteOffset.clone();
 
@@ -161,6 +212,9 @@ function createHumanNPC(config) {
     leftArm,
     rightArm,
     torso,
+    brows,
+    zSprites,
+    drowsy,
     biteGlowMat,
     breathSprites,
     localAnchor,
@@ -196,6 +250,8 @@ export function createCharacters(scene) {
       pantsColor: 0x334155,
       hairColor: 0x9ca3af,
       bald: true,
+      glasses: true,
+      drowsy: true,
       legsExtended: true,
       biteOffset: new THREE.Vector3(0, 1.44, -0.14),
       biteLabel: 'BALD HEAD',
@@ -249,6 +305,7 @@ export function createCharacters(scene) {
       shirtColor: 0x475569,
       pantsColor: 0x292524,
       hairColor: 0x374151,
+      drowsy: true,
       legsExtended: false,
       biteOffset: new THREE.Vector3(-0.32, 0.95, 0.14),
       biteLabel: 'SLEEPY ARM',
@@ -297,6 +354,22 @@ export function createCharacters(scene) {
         npc.leftArm.rotation.x = 0.9 + scratchWave;
       } else if (npc.id === 'kid') {
         npc.leftArm.rotation.x = 1.1 + Math.sin(t * 2) * 0.04;
+      }
+
+      // Angry eyebrows tilt inward as awareness rises!
+      for (const br of npc.brows) {
+        br.mesh.rotation.z = br.side * npc.awareness * -0.42;
+      }
+
+      // Floating "z" snores for drowsy characters when calm
+      if (npc.zSprites.length) {
+        const asleep = !feverish && npc.awareness < 0.35;
+        for (const z of npc.zSprites) {
+          const cycle = ((t * 0.65 + z.phase) % 1.8) / 1.8;
+          z.sprite.position.y = 1.56 + cycle * 0.62;
+          z.sprite.position.x = 0.14 + Math.sin(t * 2 + z.phase) * 0.08 + cycle * 0.16;
+          z.sprite.material.opacity = asleep ? Math.sin(cycle * Math.PI) * 0.8 : 0;
+        }
       }
 
       // Cool down awareness & irritation smoothly when left alone
