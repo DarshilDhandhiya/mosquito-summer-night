@@ -40,6 +40,7 @@ function createHumanNPC(config) {
   let leftArm = new THREE.Group();
   let torso = new THREE.Group();
   const brows = [];
+  const eyelids = [];
 
   if (sleepingInBed) {
     // Maya lying tucked under the comforter with her warm bare foot poking out!
@@ -121,6 +122,13 @@ function createHumanNPC(config) {
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.021, 8, 8), eyeMat);
       eye.position.set(ex, 0.015, 0.185);
       headPivot.add(eye);
+      // Eyelid mesh for natural periodic blinking!
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.036, 0.016), skinMat);
+      lid.position.set(ex, 0.034, 0.188);
+      lid.scale.y = 0.05;
+      headPivot.add(lid);
+      eyelids.push(lid);
+
       const brow = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.014, 0.014), hairMat);
       brow.position.set(ex, 0.058, 0.188);
       headPivot.add(brow);
@@ -176,16 +184,26 @@ function createHumanNPC(config) {
     }
     group.add(headPivot);
 
-    // Arms + optional phone / backyard cold drink
-    const lArmMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.076, 0.44, 8, 10), skinMat);
-    lArmMesh.position.set(-0.31, 0.86, 0.14);
+    // Rounded shoulders connecting arms smoothly to torso + shirtsleeves + wrists
+    [-0.27, 0.27].forEach((sx) => {
+      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 10), shirtMat);
+      shoulder.position.set(sx, 1.07, 0.01);
+      shoulder.castShadow = true;
+      group.add(shoulder);
+    });
+
+    // Arms + subtle hand spheres + optional phone / backyard cold drink
+    const lArmMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.44, 8, 10), skinMat);
+    lArmMesh.position.set(-0.3, 0.85, 0.14);
     lArmMesh.rotation.set(hasPhone ? 1.1 : 0.72, 0, -0.18);
+    lArmMesh.castShadow = true;
     leftArm.add(lArmMesh);
     group.add(leftArm);
 
-    const rightArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.076, 0.44, 8, 10), skinMat);
-    rightArm.position.set(0.31, 0.86, 0.14);
+    const rightArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.44, 8, 10), skinMat);
+    rightArm.position.set(0.3, 0.85, 0.14);
     rightArm.rotation.set(hasPhone || hasDrink ? 1.05 : 0.72, 0, 0.18);
+    rightArm.castShadow = true;
     group.add(rightArm);
 
     if (hasPhone) {
@@ -249,6 +267,7 @@ function createHumanNPC(config) {
     leftArm,
     torso,
     brows,
+    eyelids,
     zSprites,
     drowsy,
     sleepingInBed,
@@ -421,6 +440,15 @@ export function createCharacters(scene) {
 
       for (const br of npc.brows) {
         br.mesh.rotation.z = br.side * npc.awareness * -0.44;
+      }
+
+      // Natural periodic eyelid blinking on awake characters
+      if (npc.eyelids.length) {
+        const blinkCycle = (t * 0.31 + i * 1.73) % 1.0;
+        const blinking = blinkCycle > 0.96 || (npc.drowsy && npc.awareness < 0.3 && blinkCycle > 0.65);
+        for (const lid of npc.eyelids) {
+          lid.scale.y += ((blinking ? 1.05 : 0.05) - lid.scale.y) * 0.38;
+        }
       }
 
       if (npc.zSprites.length) {

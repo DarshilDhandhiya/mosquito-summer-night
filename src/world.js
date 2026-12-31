@@ -199,6 +199,28 @@ export function buildWorld(scene) {
   poolWater.position.set(-7.6, 0.14, 14.0);
   worldGroup.add(poolWater);
 
+  // Subtle ambient contact AO shadow helper for grounding furniture on wood floors
+  const aoShadowMat = new THREE.MeshBasicMaterial({
+    color: 0x090b10,
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
+  });
+  const addContactShadow = (w, d, x, z, ry = 0) => {
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(w, d), aoShadowMat);
+    s.rotation.x = -Math.PI / 2;
+    s.rotation.z = ry;
+    s.position.set(x, 0.006, z);
+    worldGroup.add(s);
+  };
+  addContactShadow(1.65, 4.45, 1.35, 0.6); // couch
+  addContactShadow(1.65, 2.35, -1.35, 0.65); // coffee table
+  addContactShadow(1.5, 1.5, -2.35, -3.1, 0.52); // armchair
+  addContactShadow(3.1, 1.8, 6.2, 1.3); // dining table
+  addContactShadow(3.7, 1.55, 6.4, -2.55); // marble island
+  addContactShadow(2.85, 2.95, -4.8, -10.8); // bedroom bed
+  addContactShadow(1.4, 1.2, 9.45, -5.55); // fridge
+
   // Wooden perimeter fence
   const fenceMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1e, roughness: 0.92 });
   const buildFence = (w, h, d, x, y, z) => {
@@ -223,6 +245,7 @@ export function buildWorld(scene) {
     [-2.8, 21.0, 1.3],
     [4.4, 21.5, 1.2],
   ];
+  const treeGroups = [];
   treeCoords.forEach(([tx, tz, sc]) => {
     const tg = new THREE.Group();
     tg.position.set(tx, 0, tz);
@@ -230,6 +253,7 @@ export function buildWorld(scene) {
     trunk.position.y = 1.9 * sc;
     trunk.castShadow = true;
     tg.add(trunk);
+    const canopy = new THREE.Group();
     const puffs = [
       [0, 4.6, 0, 1.9, leafDark],
       [-1.0, 4.1, 0.6, 1.35, leafMid],
@@ -240,9 +264,11 @@ export function buildWorld(scene) {
       const f = new THREE.Mesh(new THREE.IcosahedronGeometry(pr * sc, 2), mat);
       f.position.set(px * sc, py * sc, pz * sc);
       f.castShadow = true;
-      tg.add(f);
+      canopy.add(f);
     }
+    tg.add(canopy);
     worldGroup.add(tg);
+    treeGroups.push(canopy);
   });
 
   // Wooden backyard patio lounge chair for Dad outside!
@@ -376,6 +402,14 @@ export function buildWorld(scene) {
   addWall(3.2, 4.1, 0.28, 1.8, 2.05, -6.2, creamWallMat); // right of door
   addWall(2.0, 1.45, 0.28, -0.8, 3.375, -6.2, creamWallMat); // above door
   const trimMat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.48 });
+  // Architectural baseboards & crown molding for grounded interior realism
+  addWall(0.08, 0.14, 18.8, -8.33, 0.07, -4.3, trimMat); // left baseboard
+  addWall(0.08, 0.12, 18.8, -8.33, 4.02, -4.3, trimMat); // left crown
+  addWall(0.08, 0.14, 11.4, 10.23, 0.07, -0.6, trimMat); // right baseboard
+  addWall(0.08, 0.12, 11.4, 10.23, 4.02, -0.6, trimMat); // right crown
+  addWall(6.7, 0.14, 0.08, -5.15, 0.07, -6.04, trimMat); // living back baseboard
+  addWall(18.8, 0.12, 0.08, 1.0, 4.02, -6.04, trimMat); // living back crown
+  addWall(1.7, 0.14, 0.08, 1.05, 0.07, -6.04, trimMat);
   addWall(0.14, 2.75, 0.34, -1.8, 1.375, -6.2, trimMat);
   addWall(0.14, 2.75, 0.34, 0.2, 1.375, -6.2, trimMat);
   addWall(2.2, 0.14, 0.34, -0.8, 2.7, -6.2, trimMat);
@@ -442,6 +476,13 @@ export function buildWorld(scene) {
   const slidingPane = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.75, 0.06), glassDoorMat);
   slidingPane.position.set(7.55, 1.38, 5.06); // slid to the right leaving gap at 5.3..6.8
   worldGroup.add(slidingPane);
+  // Chrome handle on sliding glass patio door
+  const doorHandle = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.022, 0.022, 0.42, 10),
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.16 })
+  );
+  doorHandle.position.set(6.9, 1.25, 5.0);
+  worldGroup.add(doorHandle);
   addWall(0.12, 2.85, 0.32, 5.3, 1.425, 5.0, trimMat);
   addWall(0.12, 2.85, 0.32, 7.1, 1.425, 5.0, trimMat);
 
@@ -567,7 +608,44 @@ export function buildWorld(scene) {
     arm.position.set(0, 0.36, az);
     couchGroup.add(arm);
   });
+  // Accent throw pillows & folded blanket on couch
+  const pillowColors = [0xd97706, 0x0f766e, 0xe2e8f0];
+  [-1.55, 0.0, 1.55].forEach((pz, pi) => {
+    const p = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.38, 0.38),
+      new THREE.MeshStandardMaterial({ color: pillowColors[pi], bumpMap: fabricBump, bumpScale: 0.02, roughness: 0.92 })
+    );
+    p.position.set(0.28, 0.66, pz);
+    p.rotation.z = 0.22;
+    p.rotation.y = (pi - 1) * 0.18;
+    couchGroup.add(p);
+  });
+  const blanket = new THREE.Mesh(
+    new THREE.BoxGeometry(0.65, 0.12, 0.52),
+    new THREE.MeshStandardMaterial({ color: 0x991b1b, bumpMap: fabricBump, bumpScale: 0.025, roughness: 0.94 })
+  );
+  blanket.position.set(-0.22, 0.49, 1.65);
+  blanket.rotation.y = 0.18;
+  couchGroup.add(blanket);
   worldGroup.add(couchGroup);
+
+  // Indoor potted monstera plant near TV & window corner
+  const potMat = new THREE.MeshStandardMaterial({ color: 0xa16244, roughness: 0.8 });
+  const potMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.24, 0.52, 14), potMat);
+  potMesh.position.set(-7.2, 0.26, 3.6);
+  potMesh.castShadow = true;
+  worldGroup.add(potMesh);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    const leaf = new THREE.Mesh(
+      new THREE.SphereGeometry(0.3, 8, 6),
+      new THREE.MeshStandardMaterial({ color: 0x2d6a4f, roughness: 0.68 })
+    );
+    leaf.scale.set(0.58, 1.55, 0.18);
+    leaf.position.set(-7.2 + Math.cos(a) * 0.28, 0.92 + (i % 2) * 0.18, 3.6 + Math.sin(a) * 0.28);
+    leaf.rotation.set(Math.sin(a) * 0.48, a, Math.cos(a) * 0.48);
+    worldGroup.add(leaf);
+  }
 
   // Coffee table + pizza + soda cans + remote
   const coffeeTop = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.09, 2.05), darkWoodMat);
@@ -873,6 +951,13 @@ export function buildWorld(scene) {
     dogBody.scale.y = 0.54 + Math.sin(t * 1.6) * 0.03;
     livingFan.rotation.y += (feverish ? 4.4 : 2.3) * dt;
     bedroomFan.rotation.y += 1.6 * dt;
+
+    // Gentle breeze sway on backyard tree canopies & pool shimmer
+    for (let i = 0; i < treeGroups.length; i++) {
+      treeGroups[i].rotation.z = Math.sin(t * 0.7 + i * 1.1) * 0.025;
+      treeGroups[i].rotation.x = Math.cos(t * 0.55 + i * 0.9) * 0.018;
+    }
+    poolWater.scale.setScalar(1 + Math.sin(t * 1.4) * 0.008);
 
     for (const c of curtains) {
       c.mesh.rotation.y = Math.sin(t * 0.8 + c.side) * 0.08 * c.side;

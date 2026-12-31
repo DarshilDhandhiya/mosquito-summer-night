@@ -94,10 +94,23 @@ export function createMosquitoRig() {
     wings.push({ mesh: w, side });
   });
 
-  const update = (t, { speed, drinking, carriedMg }) => {
+  // Inertial sway state for silky AAA first-person feel
+  let swayX = 0;
+  let swayY = 0;
+
+  const update = (t, { speed = 0, drinking = false, carriedMg = 0, yawVel = 0, pitchVel = 0 } = {}) => {
     const bloodRatio = Math.min(1, carriedMg / 8);
     // Needle plunges forward and pumps gently while drinking
     const plunge = drinking ? 0.055 + Math.sin(t * 22) * 0.006 : Math.sin(t * 4.5) * 0.003;
+
+    // Smoothly trail behind camera turns & vertical bob
+    const targetSwayX = Math.max(-0.025, Math.min(0.025, -yawVel * 0.012));
+    const targetSwayY = Math.max(-0.018, Math.min(0.018, -pitchVel * 0.012));
+    swayX += (targetSwayX - swayX) * 0.14;
+    swayY += (targetSwayY - swayY) * 0.14;
+    group.position.x = swayX;
+    group.position.y = swayY;
+
     proboscisGroup.position.z = -plunge;
     proboscisGroup.position.y = drinking ? -0.012 : Math.sin(t * 5.2) * 0.003;
     // Slight warm crimson tint on tip as mosquito fills up

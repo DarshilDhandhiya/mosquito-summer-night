@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -48,7 +49,7 @@ export class MosquitoGame {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.86;
+    this.renderer.toneMappingExposure = 1.02;
 
     // Scene & Camera
     this.scene = new THREE.Scene();
@@ -59,24 +60,30 @@ export class MosquitoGame {
     try {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-      this.scene.environmentIntensity = 0.22;
+      this.scene.environmentIntensity = 0.28;
       pmrem.dispose();
     } catch {
       // Safe fallback
     }
 
-    // Post-processing subtle UnrealBloomPass for fairy lights, TV, moon, nectar, fireflies
+    // Multisampled EffectComposer + subtle UnrealBloomPass + OutputPass (true ACES Filmic + sRGB!)
     this.composer = null;
     try {
-      this.composer = new EffectComposer(this.renderer);
+      const isWebGL2 = this.renderer.capabilities.isWebGL2;
+      const rt = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
+        type: THREE.HalfFloatType,
+        samples: isWebGL2 ? 4 : 0,
+      });
+      this.composer = new EffectComposer(this.renderer, rt);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(window.innerWidth, window.innerHeight),
-        0.16,
-        0.42,
-        1.05
+        0.18,
+        0.45,
+        0.92
       );
       this.composer.addPass(this.bloomPass);
+      this.composer.addPass(new OutputPass());
     } catch {
       this.composer = null;
     }
@@ -699,8 +706,12 @@ export class MosquitoGame {
     if (this.keys.has('ArrowDown')) this.targetPitch = THREE.MathUtils.clamp(this.targetPitch - 1.65 * dt, -1.18, 1.18);
 
     const lookLerp = Math.min(1, dt * 14);
+    const prevYaw = this.yaw;
+    const prevPitch = this.pitch;
     this.yaw += (this.targetYaw - this.yaw) * lookLerp;
     this.pitch += (this.targetPitch - this.pitch) * lookLerp;
+    this.yawVel = (this.yaw - prevYaw) / Math.max(dt, 0.008);
+    this.pitchVel = (this.pitch - prevPitch) / Math.max(dt, 0.008);
 
     // Breath scent mode
     const breathMode = this.keys.has('KeyR') || this.mouseDownRight;
@@ -958,7 +969,16 @@ export class MosquitoGame {
 
     // Update 3D subsystems & continuous audio
     const speed = this.vel.length();
-    this.rig.update(t, { speed, drinking: Boolean(this.drinkingTarget), carriedMg: this.carriedMg });
+    this.rig.update(t, {
+      speed,
+      drinking: Boolean(this.drinkingTarget),
+      carriedMg: this.carriedMg,
+      yawVel: this.yawVel || 0,
+      pitchVel: this.pitchVel || 0,
+    });
+    // Smooth dynamic exposure shift between cool twilight yard & cozy indoor rooms
+    const targetExp = this.pos.z > WINDOW_PORTAL.z ? 1.08 : 0.96;
+    this.renderer.toneMappingExposure += (targetExp - this.renderer.toneMappingExposure) * Math.min(1, dt * 2.2);
     this.world.update(t, dt, { feverish: this.escalation === 'feverish', breathMode });
     this.chars.updateNPCs(t, dt, { breathMode, feverish: this.escalation === 'feverish' });
 
