@@ -1,8 +1,19 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { SoundEngine } from './audio.js';
 import { createCharacters } from './characters.js';
 import { createMosquitoRig } from './mosquitoRig.js';
-import { buildWorld, ROOM_BOUNDS, WINDOW_PORTAL } from './world.js';
+import {
+  BEDROOM_DOOR_PORTAL,
+  buildWorld,
+  PATIO_DOOR_PORTAL,
+  ROOM_BOUNDS,
+  WINDOW_PORTAL,
+  YARD_BOUNDS,
+} from './world.js';
 
 const GOAL_MG = 8.0;
 const MIN_TRIP_MG = 2.0;
@@ -37,12 +48,38 @@ export class MosquitoGame {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 0.86;
 
     // Scene & Camera
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.05, 80);
+    this.camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.05, 110);
     this.scene.add(this.camera);
+
+    // Procedural PBR Environment Reflections (subtle intensity so walls stay moody & rich!)
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      this.scene.environmentIntensity = 0.22;
+      pmrem.dispose();
+    } catch {
+      // Safe fallback
+    }
+
+    // Post-processing subtle UnrealBloomPass for fairy lights, TV, moon, nectar, fireflies
+    this.composer = null;
+    try {
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(window.innerWidth, window.innerHeight),
+        0.16,
+        0.42,
+        1.05
+      );
+      this.composer.addPass(this.bloomPass);
+    } catch {
+      this.composer = null;
+    }
 
     // Build 3D assets
     this.world = buildWorld(this.scene);
@@ -79,6 +116,9 @@ export class MosquitoGame {
       pizza: false,
       fan: false,
       zapper: false,
+      bedroom: false,
+      kitchen: false,
+      patio: false,
       away: false,
       flushed: false,
       feverish: false,
@@ -88,15 +128,18 @@ export class MosquitoGame {
     this.dangerFlashTimer = 0;
     this.bankFlashTimer = 0;
 
-    // Physics
-    this.pos = new THREE.Vector3(0, 1.98, 8.8);
+    // Physics & silky smooth angular velocity
+    this.pos = new THREE.Vector3(0, 2.0, 9.2);
     this.vel = new THREE.Vector3();
     this.yaw = 0;
     this.pitch = -0.04;
+    this.targetYaw = 0;
+    this.targetPitch = -0.04;
     this.roll = 0;
     this.dartEnergy = 1.0;
     this.dartCooldown = 0;
     this.dartFlash = 0;
+    this.compassBlipEls = new Map();
 
     // Feeding / slap state
     this.lockedTarget = null;
@@ -146,6 +189,7 @@ export class MosquitoGame {
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
+      if (this.composer) this.composer.setSize(w, h);
     });
 
     window.addEventListener('keydown', (e) => {
@@ -212,9 +256,9 @@ export class MosquitoGame {
 
     window.addEventListener('mousemove', (e) => {
       if (this.mode !== 'playing' || !this.pointerLocked) return;
-      const sens = 0.0022;
-      this.yaw -= e.movementX * sens;
-      this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * sens, -1.18, 1.18);
+      const sens = 0.0021;
+      this.targetYaw -= e.movementX * sens;
+      this.targetPitch = THREE.MathUtils.clamp(this.targetPitch - e.movementY * sens, -1.18, 1.18);
     });
   }
 
@@ -253,11 +297,13 @@ export class MosquitoGame {
       npc.slapCooldown = 0;
     }
 
-    // Reset spawn outside the torn window screen
-    this.pos.set(0, 1.98, 8.6);
+    // Reset spawn outside the torn window screen overlooking the big house
+    this.pos.set(0, 2.02, 9.2);
     this.vel.set(0, 0, 0);
     this.yaw = 0;
     this.pitch = -0.04;
+    this.targetYaw = 0;
+    this.targetPitch = -0.04;
     this.roll = 0;
 
     // Clear blood splat
@@ -582,28 +628,52 @@ export class MosquitoGame {
   }
 
   resolveCollisions(nextPos) {
-    // World outer box
-    nextPos.x = THREE.MathUtils.clamp(nextPos.x, ROOM_BOUNDS.minX, ROOM_BOUNDS.maxX);
+    // Allow wider backyard bounds when outside (z > 5.0), tighter interior bounds when inside
+    if (this.pos.z > WINDOW_PORTAL.z) {
+      nextPos.x = THREE.MathUtils.clamp(nextPos.x, YARD_BOUNDS.minX, YARD_BOUNDS.maxX);
+      nextPos.z = THREE.MathUtils.clamp(nextPos.z, ROOM_BOUNDS.minZ, YARD_BOUNDS.maxZ);
+    } else {
+      nextPos.x = THREE.MathUtils.clamp(nextPos.x, ROOM_BOUNDS.minX, ROOM_BOUNDS.maxX);
+      nextPos.z = THREE.MathUtils.clamp(nextPos.z, ROOM_BOUNDS.minZ, YARD_BOUNDS.maxZ);
+    }
     nextPos.y = THREE.MathUtils.clamp(nextPos.y, ROOM_BOUNDS.minY, ROOM_BOUNDS.maxY);
-    nextPos.z = THREE.MathUtils.clamp(nextPos.z, ROOM_BOUNDS.minZ, ROOM_BOUNDS.maxZ);
 
-    // Front wall with torn window screen portal at z = 5.0
-    const wallThick = 0.24;
+    // Front house wall (z = 5.0) with TWO portals:
+    // 1) Torn Window Screen (x ≈ 0)
+    // 2) Cracked Sliding Patio Glass Door (x ≈ 6.2)
+    const wallThick = 0.25;
     if (Math.abs(nextPos.z - WINDOW_PORTAL.z) < wallThick) {
       const inWindow =
         Math.abs(nextPos.x - WINDOW_PORTAL.x) < WINDOW_PORTAL.halfW &&
         Math.abs(nextPos.y - WINDOW_PORTAL.y) < WINDOW_PORTAL.halfH;
-      if (!inWindow) {
-        // Push back to whichever side the player came from
-        if (this.pos.z >= WINDOW_PORTAL.z) {
-          nextPos.z = WINDOW_PORTAL.z + wallThick;
-        } else {
-          nextPos.z = WINDOW_PORTAL.z - wallThick;
-        }
+      const inPatioDoor =
+        Math.abs(nextPos.x - PATIO_DOOR_PORTAL.x) < PATIO_DOOR_PORTAL.halfW &&
+        nextPos.y < PATIO_DOOR_PORTAL.halfH * 2;
+      if (!inWindow && !inPatioDoor) {
+        nextPos.z = this.pos.z >= WINDOW_PORTAL.z
+          ? WINDOW_PORTAL.z + wallThick
+          : WINDOW_PORTAL.z - wallThick;
       }
     }
 
-    // Simple furniture AABB separation
+    // Bedroom dividing wall (z = -6.2) with open doorway (x ≈ -0.8)
+    if (Math.abs(nextPos.z - BEDROOM_DOOR_PORTAL.z) < wallThick) {
+      const inBedroomDoor =
+        Math.abs(nextPos.x - BEDROOM_DOOR_PORTAL.x) < BEDROOM_DOOR_PORTAL.halfW &&
+        nextPos.y < BEDROOM_DOOR_PORTAL.halfH * 2;
+      if (!inBedroomDoor) {
+        nextPos.z = this.pos.z >= BEDROOM_DOOR_PORTAL.z
+          ? BEDROOM_DOOR_PORTAL.z + wallThick
+          : BEDROOM_DOOR_PORTAL.z - wallThick;
+      }
+    }
+
+    // Bedroom side walls when behind z = -6.2
+    if (nextPos.z < BEDROOM_DOOR_PORTAL.z - 0.1) {
+      nextPos.x = THREE.MathUtils.clamp(nextPos.x, ROOM_BOUNDS.minX, 3.05);
+    }
+
+    // Smooth furniture obstacle slide-over
     for (const o of this.world.obstacles) {
       if (
         nextPos.x > o.minX &&
@@ -613,7 +683,7 @@ export class MosquitoGame {
         nextPos.z > o.minZ &&
         nextPos.z < o.maxZ
       ) {
-        nextPos.y = o.maxY + 0.02;
+        nextPos.y = o.maxY + 0.04;
       }
     }
   }
@@ -621,12 +691,16 @@ export class MosquitoGame {
   updatePlaying(dt, t) {
     this.elapsed += dt;
 
-    // 1. Keyboard look (Arrow keys)
-    const turnSpeed = 2.05;
-    if (this.keys.has('ArrowLeft')) this.yaw += turnSpeed * dt;
-    if (this.keys.has('ArrowRight')) this.yaw -= turnSpeed * dt;
-    if (this.keys.has('ArrowUp')) this.pitch = THREE.MathUtils.clamp(this.pitch + 1.55 * dt, -1.18, 1.18);
-    if (this.keys.has('ArrowDown')) this.pitch = THREE.MathUtils.clamp(this.pitch - 1.55 * dt, -1.18, 1.18);
+    // 1. Silky smooth keyboard & mouse look
+    const turnSpeed = 2.15;
+    if (this.keys.has('ArrowLeft')) this.targetYaw += turnSpeed * dt;
+    if (this.keys.has('ArrowRight')) this.targetYaw -= turnSpeed * dt;
+    if (this.keys.has('ArrowUp')) this.targetPitch = THREE.MathUtils.clamp(this.targetPitch + 1.65 * dt, -1.18, 1.18);
+    if (this.keys.has('ArrowDown')) this.targetPitch = THREE.MathUtils.clamp(this.targetPitch - 1.65 * dt, -1.18, 1.18);
+
+    const lookLerp = Math.min(1, dt * 14);
+    this.yaw += (this.targetYaw - this.yaw) * lookLerp;
+    this.pitch += (this.targetPitch - this.pitch) * lookLerp;
 
     // Breath scent mode
     const breathMode = this.keys.has('KeyR') || this.mouseDownRight;
@@ -698,9 +772,10 @@ export class MosquitoGame {
         this.finishBite();
       }
 
-      // Free-flight movement
+      // Free-flight movement (hold Ctrl for quiet STEALTH GLIDE!)
+      const stealth = this.keys.has('ControlLeft') || this.keys.has('ControlRight');
       const weightPenalty = 1 - Math.min(0.28, this.carriedMg * 0.035);
-      const moveSpeed = 3.9 * weightPenalty;
+      const moveSpeed = (stealth ? 1.85 : 4.4) * weightPenalty;
       const flatFwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
       const flatRight = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
       const desired = new THREE.Vector3();
@@ -709,19 +784,23 @@ export class MosquitoGame {
       if (this.keys.has('KeyS')) desired.sub(flatFwd);
       if (this.keys.has('KeyD')) desired.add(flatRight);
       if (this.keys.has('KeyA')) desired.sub(flatRight);
-      if (this.keys.has('Space') || this.keys.has('KeyQ')) desired.y += 0.9;
-      if (this.keys.has('KeyC') || this.keys.has('KeyE')) desired.y -= 0.9;
+      if (this.keys.has('Space') || this.keys.has('KeyQ')) desired.y += 0.92;
+      if (this.keys.has('KeyC') || this.keys.has('KeyE')) desired.y -= 0.92;
 
       if (desired.lengthSq() > 0) desired.normalize().multiplyScalar(moveSpeed);
 
-      this.vel.lerp(desired, Math.min(1, dt * 6.5));
+      this.vel.lerp(desired, Math.min(1, dt * 7.2));
+      // Subtle cool AC breeze inside bedroom
+      if (this.pos.z < -6.6 && this.pos.distanceTo(this.world.acPos) < 4.5) {
+        this.vel.z += 0.55 * dt;
+      }
       const nextPos = this.pos.clone().addScaledVector(this.vel, dt);
       this.resolveCollisions(nextPos);
       this.pos.copy(nextPos);
 
       // Subtle roll banking when strafing
       const strafe = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
-      this.roll += (-strafe * 0.08 - this.roll) * Math.min(1, dt * 7);
+      this.roll += (-strafe * 0.085 - this.roll) * Math.min(1, dt * 8);
     }
 
     // Regenerate dart energy & cool down NPCs when not actively feeding on them
@@ -734,10 +813,22 @@ export class MosquitoGame {
       }
     }
 
-    // Trigger torn-screen entry voice line once inside
+    // Room discovery lines across the huge house!
     if (this.pos.z < WINDOW_PORTAL.z - 0.6 && !this.heard.screen) {
       this.heard.screen = true;
-      this.say('A torn screen is an open door. Hold R to follow their breath.', 'narrator', 4.6);
+      this.say('A torn screen is an open door. Explore the house or hold R to follow their breath.', 'narrator', 4.8);
+    }
+    if (this.pos.x > 3.6 && this.pos.z < 4.5 && !this.heard.kitchen) {
+      this.heard.kitchen = true;
+      this.say('Marble counters and a bowl of sweet fruit. And a wide-open patio door.', 'narrator', 4.4);
+    }
+    if (this.pos.z < -6.8 && !this.heard.bedroom) {
+      this.heard.bedroom = true;
+      this.say('The quiet bedroom. One bare foot sticking out of the blanket — a feast.', 'narrator', 4.6);
+    }
+    if (this.pos.x < -3.6 && this.pos.z > 7.0 && !this.heard.patio) {
+      this.heard.patio = true;
+      this.say('Dad is lounging under the string lights. One quick sip before he notices.', 'narrator', 4.2);
     }
 
     // Easter eggs: sleeping dog, old socks, and pepperoni pizza!
@@ -995,36 +1086,46 @@ export class MosquitoGame {
 
   updateCompass(breathMode) {
     const container = this.dom.compassBlips;
-    container.innerHTML = '';
     const fwdX = -Math.sin(this.yaw);
     const fwdZ = -Math.cos(this.yaw);
     const rightX = Math.cos(this.yaw);
     const rightZ = -Math.sin(this.yaw);
 
-    const addBlip = (worldPos, cls) => {
+    const activeIds = new Set();
+    const setBlip = (id, worldPos, cls) => {
+      activeIds.add(id);
+      let dot = this.compassBlipEls.get(id);
+      if (!dot) {
+        dot = document.createElement('span');
+        container.appendChild(dot);
+        this.compassBlipEls.set(id, dot);
+      }
       const dx = worldPos.x - this.pos.x;
       const dz = worldPos.z - this.pos.z;
-      const fwdDot = dx * fwdX + dz * fwdZ;
-      const rightDot = dx * rightX + dz * rightZ;
-      const angle = Math.atan2(rightDot, fwdDot); // -PI..PI
+      const angle = Math.atan2(dx * rightX + dz * rightZ, dx * fwdX + dz * fwdZ);
       const norm = THREE.MathUtils.clamp(angle / (Math.PI * 0.72), -1, 1);
-      const leftPct = 50 + norm * 46;
-      const dot = document.createElement('span');
       dot.className = `compass-blip ${cls}`;
-      dot.style.left = `${leftPct.toFixed(1)}%`;
-      container.appendChild(dot);
+      dot.style.left = `${(50 + norm * 46).toFixed(1)}%`;
+      dot.hidden = false;
     };
 
     for (const npc of this.chars.npcs) {
       const hp = npc.getHeadWorldPos(this.tempVec);
       const isDrowsy = npc.drowsy && this.escalation !== 'feverish' && npc.awareness < 0.35;
-      addBlip(hp, isDrowsy ? 'drowsy' : '');
+      setBlip(npc.id, hp, isDrowsy ? 'drowsy' : '');
     }
-    if (breathMode) addBlip(this.world.socksPos, 'sock');
+    if (breathMode) setBlip('socks', this.world.socksPos, 'sock');
 
     const needed = Math.max(0.05, GOAL_MG - this.homeMg);
     if (this.carriedMg >= MIN_TRIP_MG || this.carriedMg >= needed || this.pos.z > WINDOW_PORTAL.z) {
-      addBlip(new THREE.Vector3(WINDOW_PORTAL.x, WINDOW_PORTAL.y, WINDOW_PORTAL.z), 'exit');
+      const winPos = new THREE.Vector3(WINDOW_PORTAL.x, WINDOW_PORTAL.y, WINDOW_PORTAL.z);
+      const patioPos = new THREE.Vector3(PATIO_DOOR_PORTAL.x, PATIO_DOOR_PORTAL.y, PATIO_DOOR_PORTAL.z);
+      const exitPos = this.pos.distanceTo(winPos) <= this.pos.distanceTo(patioPos) ? winPos : patioPos;
+      setBlip('exit', exitPos, 'exit');
+    }
+
+    for (const [id, el] of this.compassBlipEls.entries()) {
+      if (!activeIds.has(id)) el.hidden = true;
     }
   }
 
@@ -1033,13 +1134,18 @@ export class MosquitoGame {
     const needed = Math.max(0.05, GOAL_MG - this.homeMg);
     const readyOut = this.carriedMg >= MIN_TRIP_MG || this.carriedMg >= needed;
     const winPos = new THREE.Vector3(WINDOW_PORTAL.x, WINDOW_PORTAL.y, WINDOW_PORTAL.z);
+    const patioPos = new THREE.Vector3(PATIO_DOOR_PORTAL.x, PATIO_DOOR_PORTAL.y, PATIO_DOOR_PORTAL.z);
+    const nearestExit = this.pos.distanceTo(winPos) <= this.pos.distanceTo(patioPos) ? winPos : patioPos;
 
     if (this.pos.z > WINDOW_PORTAL.z + 0.3 && !readyOut) {
       this.setMarker('portal', winPos, 'THROUGH THE TORN SCREEN', 'entry');
+      this.setMarker('patioPortal', patioPos, 'OPEN PATIO DOOR', 'entry');
     } else if (readyOut) {
-      this.setMarker('portal', winPos, 'WAY OUT →', 'wayout');
+      this.setMarker('portal', nearestExit, 'WAY OUT →', 'wayout');
+      this.hideMarker('patioPortal');
     } else {
       this.hideMarker('portal');
+      this.hideMarker('patioPortal');
     }
 
     // Human warm-skin markers in breath mode or when close
@@ -1085,8 +1191,8 @@ export class MosquitoGame {
       this.titleTime += dt;
       const sway = this.reducedMotion ? 0 : Math.sin(this.titleTime * 0.42) * 0.45;
       const bob = this.reducedMotion ? 0 : Math.cos(this.titleTime * 0.65) * 0.09;
-      this.camera.position.set(sway, 2.02 + bob, 11.4);
-      this.camera.lookAt(0, 2.15, 4.8);
+      this.camera.position.set(sway, 2.25 + bob, 12.6);
+      this.camera.lookAt(0.4, 2.15, 4.8);
       this.rig.update(this.titleTime, { speed: 0.4, drinking: false, carriedMg: 0 });
       this.world.update(this.titleTime, dt, { feverish: false, breathMode: false });
       this.chars.updateNPCs(this.titleTime, dt, { breathMode: false, feverish: false });
@@ -1113,6 +1219,10 @@ export class MosquitoGame {
       });
     }
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 }

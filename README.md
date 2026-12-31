@@ -6,13 +6,14 @@ Fly through the torn window screen at dusk, follow their breath to locate warm s
 
 ## Features
 
-- Starfield dusk sky with moon, sunset clouds, stepping-stone garden path, fireflies, hanging string fairy lights, multi-petal flowers with **nectar orbs** (`+100% DART` refill), glowing rooftop marquee banner, torn window screen portal, and outdoor bug zapper
-- Lived-in living room with billowing curtains, spinning ceiling fan hazard, floating golden dust motes, glowing `21:47` digital wall clock, TV wall, dining nook, rug, couch, pizza/soda cans/remote on coffee table, floor lamp, sleeping orange dog, and old socks easter egg
-- Upgraded NPCs (**Grandpa** with round glasses & snores, **Aunty**, **Marcus** with glowing phone, sleepy **Uncle**) with eyebrows that tilt angrily as awareness rises, noses, ears, floating `z` snores, warm-skin bite spots, and giant 3D slapping hand
-- **Compass radar bar**, **sleepy sip bonus (`1.35×` speed, half awareness)**, **variety `STREAK` combos (`+0.3 mg` bonus)**, **FOV dart kick**, micro screen shake, and saved **Best Escape Time** (`localStorage`)
-- Escalation states: **BUZZED** → **FLUSHED** → **FEVERISH** (lights turn on and bug zapper pulls/zaps outside)
-- Procedural **Web Audio** sound engine (wing buzz, summer night crickets, heartbeat, slurp, dart whoosh, slap crack, dog ruff, zapper hum, nectar sparkle, streak chimes, light switch, banking chime) + whispered **Web Speech API** narrator and subtitles
-- Full **keyboard controls** plus optional mouse look
+- **Large Multi-Room House & Full Dusk Backyard:**
+  - **Backyard:** Starfield twilight sky with moon & sunset clouds, branching trees, wooden fence perimeter, reflecting twilight pool, stepping-stone path, wooden patio deck, criss-crossing fairy string lights, multi-petal flowers with **teal nectar orbs** (`+100% DART`), outdoor bug zapper, fireflies, and **`DAD`** lounging outside with a cold drink
+  - **Two Entrances/Exits:** Fly through the iconic **torn window screen** or the **cracked sliding patio glass door**
+  - **Living Room:** Hardwood floors with PBR bump/roughness sheen, teal TV wall with dynamic screen glow, sectional sofa (**Grandpa**, **Aunty**, **Marcus**), pizza/soda cans/remote, armchair (**Uncle**), billowing curtains, spinning ceiling fan, digital wall clock (`21:47`), plush dog bed, and old socks easter egg
+  - **Open-Plan Kitchen & Dining Hall:** Marble island with fruit bowl (sweet apple nectar), bar/dining area, subway tile backsplash, pendant lights, and stainless fridge
+  - **Dark Bedroom:** Open doorway into a moody bedroom with queen bed, quilted comforter, glowing bedside lamp, AC unit pushing cool airflow, spinning ceiling fan, and **`MAYA`** sleeping with a bare foot poking out from under the blanket!
+- **Realism & Smooth Post-Processing:** High-resolution procedural PBR maps (wood grain bump/roughness, plaster, fabric weave, marble, subway tile), **`RoomEnvironment` PMREM reflections**, subtle **`UnrealBloomPass`** glow, `2048×2048` soft shadows, dynamic TV color bounce, and spring-damped smooth flight + **`Ctrl` stealth glide**
+- **Gameplay:** Pooled **compass radar bar**, **sleepy sip bonus (`1.35×` speed, half awareness)**, **variety `STREAK` combos (`+0.3 mg` bonus)**, **FOV dart kick**, escalation (`BUZZED` → `FLUSHED` → `FEVERISH`), saved **Best Escape Time** (`localStorage`), procedural **Web Audio** + whispered **Web Speech API** narrator
 
 ## Controls
 
