@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MOSQUITO — on a summer night</title>
+    <meta
+      name="description"
+      content="First-person 3D mosquito stealth game on a summer night. Fly through the torn window screen with keyboard or mouse, follow their breath, drink 8 mg of blood, and escape before they slap you."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <main class="game-shell" aria-label="Mosquito on a summer night game">
+      <canvas id="game-canvas" aria-label="3D view from the mosquito's perspective"></canvas>
+
+      <!-- Atmospheric screen effects -->
+      <div id="breath-vignette" class="fx-layer breath-vignette" aria-hidden="true"></div>
+      <div id="fever-vignette" class="fx-layer fever-vignette" aria-hidden="true"></div>
+      <div id="danger-flash" class="fx-layer danger-flash" aria-hidden="true"></div>
+      <div id="bank-flash" class="fx-layer bank-flash" aria-hidden="true"></div>
+      <canvas id="splat-canvas" class="fx-layer splat-canvas" aria-hidden="true"></canvas>
+
+      <!-- Top-left minimal HUD (visible during gameplay) -->
+      <header id="hud-top-left" class="hud-panel hud-top-left" hidden>
+        <div class="hud-row">
+          <span class="hud-tag">DAILY</span>
+          <span id="hud-timer" class="hud-value mono">0:00.00</span>
+        </div>
+        <div class="hud-row">
+          <span id="hud-home" class="hud-home mono">0.0 / 8.0 mg home</span>
+        </div>
+        <div class="hud-row hud-meta">
+          <span id="hud-bites">0 BITES</span>
+          <span aria-hidden="true">·</span>
+          <span id="hud-misses">0 NEAR MISSES</span>
+        </div>
+        <div id="hud-trip-pill" class="hud-trip-pill">BRING 2.0 MG HOME PER TRIP</div>
+      </header>
+
+      <!-- Top-center escalation badge (BUZZED / FLUSHED / FEVERISH) -->
+      <div id="escalation-badge" class="escalation-badge" hidden aria-live="polite">
+        <span id="escalation-title" class="escalation-title">BUZZED</span>
+        <span id="escalation-sub" class="escalation-sub">first blood</span>
+      </div>
+
+      <!-- Top-right utility buttons -->
+      <div class="hud-top-right">
+        <button id="btn-sound" type="button" class="icon-btn" aria-label="Mute sound">
+          Sound: On
+        </button>
+        <button id="btn-help" type="button" class="icon-btn" aria-label="Toggle controls guide" aria-expanded="false">
+          Controls
+        </button>
+        <button id="btn-pause" type="button" class="icon-btn" hidden aria-label="Pause game">
+          Pause
+        </button>
+      </div>
+
+      <!-- Collapsible Controls Card -->
+      <aside id="controls-card" class="controls-card" hidden aria-label="Keyboard and mouse controls">
+        <h2>Flight Controls</h2>
+        <dl>
+          <dt><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dt>
+          <dd>Fly forward, left, back, right</dd>
+          <dt><kbd>Space</kbd> / <kbd>C</kbd></dt>
+          <dd>Ascend / Descend (or <kbd>Q</kbd>/<kbd>E</kbd>)</dd>
+          <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt>
+          <dd>Turn &amp; pitch (or move Mouse)</dd>
+          <dt><kbd>Shift</kbd></dt>
+          <dd>Dart away from incoming hands</dd>
+          <dt>Hold <kbd>F</kbd> / <kbd>Enter</kbd> / Click</dt>
+          <dd>Land &amp; drink warm skin</dd>
+          <dt>Hold <kbd>R</kbd> / Right Click</dt>
+          <dd>Follow their breath (scent vision)</dd>
+          <dt><kbd>P</kbd> / <kbd>Esc</kbd></dt>
+          <dd>Pause / release mouse cursor</dd>
+        </dl>
+        <p class="controls-note">Tip: Click the game view to enable smooth mouse look. Press <kbd>Esc</kbd> anytime to free the cursor — keyboard flying always works.</p>
+      </aside>
+
+      <!-- World-projected waypoints & target labels -->
+      <div id="markers-layer" class="markers-layer" aria-hidden="true"></div>
+
+      <!-- Center crosshair & slap warning arc -->
+      <div id="crosshair-wrap" class="crosshair-wrap" hidden aria-hidden="true">
+        <svg class="warning-ring" viewBox="0 0 120 120" width="120" height="120">
+          <circle class="ring-track" cx="60" cy="60" r="46" />
+          <circle id="warning-arc" class="ring-fill" cx="60" cy="60" r="46" />
+        </svg>
+        <div id="crosshair-dot" class="crosshair-dot"></div>
+        <div id="action-prompt" class="action-prompt" hidden>
+          <span id="action-key" class="key-chip">HOLD F</span>
+          <span id="action-text">TO LAND AND DRINK</span>
+        </div>
+        <div id="incoming-alert" class="incoming-alert" hidden>
+          <span class="key-chip alert">SHIFT</span>
+          <span id="incoming-text">GO. NOW</span>
+        </div>
+      </div>
+
+      <!-- Bottom-center carried blood meter & dart stamina -->
+      <div id="hud-bottom" class="hud-bottom" hidden>
+        <div id="floating-delta" class="floating-delta" aria-hidden="true"></div>
+        <div id="carry-readout" class="carry-readout">
+          <span id="carried-mg" class="carried-mg mono">0.0 mg</span>
+          <span id="carry-state" class="carry-state"></span>
+        </div>
+        <div class="blood-bar-track" aria-label="Blood carried this trip">
+          <div id="blood-bar-fill" class="blood-bar-fill"></div>
+          <div class="blood-bar-tick" title="Minimum trip bank: 2.0 mg"></div>
+        </div>
+        <div class="dart-row">
+          <span class="dart-label">DART</span>
+          <div class="dart-track">
+            <div id="dart-fill" class="dart-fill"></div>
+          </div>
+          <span id="hint-keyline" class="hint-keyline">WASD Fly · Space/C Height · Arrows Look · R Breath</span>
+        </div>
+      </div>
+
+      <!-- Narrator Subtitle Bar -->
+      <div id="subtitle-bar" class="subtitle-bar" aria-live="polite">
+        <span id="subtitle-speaker" class="subtitle-speaker" hidden></span>
+        <p id="subtitle-text" class="subtitle-text"></p>
+      </div>
+
+      <!-- Title Screen Overlay -->
+      <section id="title-overlay" class="overlay title-overlay" aria-labelledby="game-title">
+        <div class="title-center">
+          <h1 id="game-title" class="hero-title">MOSQUITO</h1>
+          <p class="hero-sub">on a summer night</p>
+          <p class="hero-lead">Dusk, in the suburbs. And she has not eaten in days.</p>
+          <div class="title-actions">
+            <button id="btn-start" type="button" class="primary-btn">FLY IN</button>
+            <span class="start-hint">or press <kbd>Enter</kbd> / <kbd>Space</kbd></span>
+          </div>
+          <p class="title-controls-inline">
+            <kbd>WASD</kbd> Fly · <kbd>Space</kbd>/<kbd>C</kbd> Altitude · <kbd>Arrows</kbd>/Mouse Look · <kbd>R</kbd> Breath · Hold <kbd>F</kbd>/Click Drink · <kbd>Shift</kbd> Dart
+          </p>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section id="pause-overlay" class="overlay modal-overlay" hidden aria-labelledby="pause-title">
+        <div class="modal-card">
+          <h2 id="pause-title" class="modal-title">Paused</h2>
+          <p class="modal-sub">Catch your breath. The house is still listening.</p>
+          <div class="modal-actions">
+            <button id="btn-resume" type="button" class="primary-btn">RESUME</button>
+            <button id="btn-restart-pause" type="button" class="secondary-btn">RESTART</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Slapped / End Screen Overlay -->
+      <section id="end-overlay" class="overlay end-overlay" hidden aria-labelledby="end-title">
+        <div class="end-card">
+          <p id="end-mode-line" class="end-mode-line">DAILY · Carry 0.0 / 8.0 mg &amp; escape</p>
+          <p id="end-lived" class="end-lived">SHE LIVED 0:00</p>
+          <h2 id="end-title" class="end-title">SLAPPED BY GRANDPA</h2>
+          <div class="end-stats">
+            <div class="stat-box">
+              <span id="stat-blood" class="stat-num mono">0.0 mg</span>
+              <span class="stat-label">BLOOD</span>
+            </div>
+            <div class="stat-box">
+              <span id="stat-bites" class="stat-num mono">0</span>
+              <span class="stat-label">BITES</span>
+            </div>
+            <div class="stat-box">
+              <span id="stat-misses" class="stat-num mono">0</span>
+              <span class="stat-label">NEAR MISSES</span>
+            </div>
+          </div>
+          <p id="end-quote" class="end-quote">And that, I am afraid, is nature.</p>
+          <div class="modal-actions">
+            <button id="btn-retry" type="button" class="primary-btn">FLY AGAIN</button>
+          </div>
+          <p class="retry-hint">Click or press <kbd>Enter</kbd> / <kbd>Space</kbd></p>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

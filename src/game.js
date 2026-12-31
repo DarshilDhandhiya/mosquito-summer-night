@@ -1,0 +1,947 @@
+import * as THREE from 'three';
+import { SoundEngine } from './audio.js';
+import { createCharacters } from './characters.js';
+import { createMosquitoRig } from './mosquitoRig.js';
+import { buildWorld, ROOM_BOUNDS, WINDOW_PORTAL } from './world.js';
+
+const GOAL_MG = 8.0;
+const MIN_TRIP_MG = 2.0;
+const RING_CIRCUMFERENCE = 2 * Math.PI * 46; // matches SVG r=46
+
+function formatTime(sec) {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  const cs = Math.floor((sec % 1) * 100);
+  return `${m}:${String(s).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
+function formatShortTime(sec) {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+export class MosquitoGame {
+  constructor(dom) {
+    this.dom = dom;
+    this.sound = new SoundEngine();
+
+    // Renderer
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: dom.canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+
+    // Scene & Camera
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.05, 80);
+    this.scene.add(this.camera);
+
+    // Build 3D assets
+    this.world = buildWorld(this.scene);
+    this.chars = createCharacters(this.scene);
+    this.rig = createMosquitoRig();
+    this.camera.add(this.rig.group);
+
+    // State
+    this.mode = 'title'; // title | playing | paused | slapped | victory
+    this.elapsed = 0;
+    this.titleTime = 0;
+    this.homeMg = 0;
+    this.carriedMg = 0;
+    this.bestTripMg = 0;
+    this.totalDrunkMg = 0;
+    this.bites = 0;
+    this.nearMisses = 0;
+    this.escalation = 'none'; // none | buzzed | flushed | feverish
+    this.lightsTriggered = false;
+    this.slappedBy = 'GRANDPA';
+
+    // Flags for one-shot narrative lines
+    this.heard = {
+      screen: false,
+      breath: false,
+      firstBite: false,
+      socks: false,
+      dog: false,
+      away: false,
+      flushed: false,
+      feverish: false,
+    };
+    this.subtitleTimer = 0;
+    this.deltaTimer = 0;
+    this.dangerFlashTimer = 0;
+    this.bankFlashTimer = 0;
+
+    // Physics
+    this.pos = new THREE.Vector3(0, 1.98, 8.8);
+    this.vel = new THREE.Vector3();
+    this.yaw = 0;
+    this.pitch = -0.04;
+    this.roll = 0;
+    this.dartEnergy = 1.0;
+    this.dartCooldown = 0;
+    this.dartFlash = 0;
+
+    // Feeding / slap state
+    this.lockedTarget = null;
+    this.drinkingTarget = null;
+    this.drinkingBiteStartMg = 0;
+    this.wasDrinking = false;
+    this.slapThreat = null; // { npc, timer, maxTime, startPos }
+    this.slapAnimTimer = 0;
+
+    // Input state
+    this.keys = new Set();
+    this.mouseDownLeft = false;
+    this.mouseDownRight = false;
+    this.pointerLocked = false;
+    this.lastFrame = performance.now();
+
+    // Projected markers pool
+    this.markerEls = new Map();
+    this.tempVec = new THREE.Vector3();
+    this.fwdVec = new THREE.Vector3();
+    this.rightVec = new THREE.Vector3();
+    this.upVec = new THREE.Vector3(0, 1, 0);
+
+    // Motion preference
+    this.reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+    this.bindEvents();
+    this.showTitleSubtitle();
+    this.loop = this.loop.bind(this);
+    requestAnimationFrame(this.loop);
+  }
+
+  bindEvents() {
+    window.addEventListener('resize', () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w, h);
+    });
+
+    window.addEventListener('keydown', (e) => {
+      const code = e.code;
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
+        e.preventDefault();
+      }
+      this.keys.add(code);
+
+      if (this.mode === 'title' && (code === 'Enter' || code === 'Space')) {
+        this.startGame();
+        return;
+      }
+      if ((this.mode === 'slapped' || this.mode === 'victory') && (code === 'Enter' || code === 'Space')) {
+        this.startGame();
+        return;
+      }
+      if (this.mode === 'playing' && code === 'KeyP') {
+        this.togglePause();
+        return;
+      }
+      if (this.mode === 'paused' && (code === 'KeyP' || code === 'Escape')) {
+        this.togglePause();
+        return;
+      }
+      if (this.mode === 'playing' && (code === 'ShiftLeft' || code === 'ShiftRight')) {
+        this.triggerDart();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+    });
+
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      this.mouseDownLeft = false;
+      this.mouseDownRight = false;
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      this.pointerLocked = document.pointerLockElement === this.dom.canvas;
+    });
+
+    this.dom.canvas.addEventListener('mousedown', (e) => {
+      if (this.mode !== 'playing') return;
+      this.sound.unlock();
+      if (e.button === 0) {
+        this.mouseDownLeft = true;
+        if (!this.pointerLocked && this.dom.canvas.requestPointerLock) {
+          this.dom.canvas.requestPointerLock();
+        }
+      } else if (e.button === 2) {
+        this.mouseDownRight = true;
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) this.mouseDownLeft = false;
+      if (e.button === 2) this.mouseDownRight = false;
+    });
+
+    this.dom.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    window.addEventListener('mousemove', (e) => {
+      if (this.mode !== 'playing' || !this.pointerLocked) return;
+      const sens = 0.0022;
+      this.yaw -= e.movementX * sens;
+      this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * sens, -1.18, 1.18);
+    });
+  }
+
+  showTitleSubtitle() {
+    this.setSubtitle('', '', 0);
+  }
+
+  startGame() {
+    this.sound.unlock();
+    this.mode = 'playing';
+    this.elapsed = 0;
+    this.homeMg = 0;
+    this.carriedMg = 0;
+    this.totalDrunkMg = 0;
+    this.bites = 0;
+    this.nearMisses = 0;
+    this.escalation = 'none';
+    this.lightsTriggered = false;
+    this.dartEnergy = 1;
+    this.dartCooldown = 0;
+    this.lockedTarget = null;
+    this.drinkingTarget = null;
+    this.wasDrinking = false;
+    this.slapThreat = null;
+    this.slapAnimTimer = 0;
+    this.chars.handGroup.visible = false;
+
+    for (const k of Object.keys(this.heard)) this.heard[k] = false;
+    for (const npc of this.chars.npcs) {
+      npc.awareness = 0;
+      npc.irritation = 0;
+      npc.slapCooldown = 0;
+    }
+
+    // Reset spawn outside the torn window screen
+    this.pos.set(0, 1.98, 8.6);
+    this.vel.set(0, 0, 0);
+    this.yaw = 0;
+    this.pitch = -0.04;
+    this.roll = 0;
+
+    // Clear blood splat
+    const ctx = this.dom.splatCanvas.getContext('2d');
+    ctx.clearRect(0, 0, this.dom.splatCanvas.width, this.dom.splatCanvas.height);
+    this.dom.splatCanvas.classList.remove('visible');
+
+    // Update UI visibility
+    this.dom.titleOverlay.hidden = true;
+    this.dom.pauseOverlay.hidden = true;
+    this.dom.endOverlay.hidden = true;
+    this.dom.endOverlay.classList.remove('victory');
+    this.dom.hudTopLeft.hidden = false;
+    this.dom.hudBottom.hidden = false;
+    this.dom.crosshairWrap.hidden = false;
+    this.dom.btnPause.hidden = false;
+    this.dom.escalationBadge.hidden = true;
+    this.dom.feverVignette.classList.remove('active');
+    this.dom.controlsCard.hidden = true;
+    this.dom.btnHelp.setAttribute('aria-expanded', 'false');
+
+    this.say('Eight milligrams of blood must make it home tonight.', 'narrator', 5.2, true);
+    this.updateHud();
+  }
+
+  togglePause() {
+    if (this.mode === 'playing') {
+      this.mode = 'paused';
+      this.dom.pauseOverlay.hidden = false;
+      this.dom.btnPause.textContent = 'Resume';
+      if (document.pointerLockElement) document.exitPointerLock();
+    } else if (this.mode === 'paused') {
+      this.mode = 'playing';
+      this.dom.pauseOverlay.hidden = true;
+      this.dom.btnPause.textContent = 'Pause';
+      this.lastFrame = performance.now();
+    }
+  }
+
+  toggleSound() {
+    this.sound.unlock();
+    const muted = this.sound.toggleMute();
+    this.dom.btnSound.textContent = muted ? 'Sound: Off' : 'Sound: On';
+    this.dom.btnSound.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
+  }
+
+  toggleControls() {
+    const isHidden = this.dom.controlsCard.hidden;
+    this.dom.controlsCard.hidden = !isHidden;
+    this.dom.btnHelp.setAttribute('aria-expanded', String(isHidden));
+  }
+
+  say(text, speaker = 'narrator', duration = 4.2, force = false) {
+    this.setSubtitle(text, speaker === 'narrator' ? '' : speaker, duration);
+    this.sound.speak(text, { speaker, force });
+  }
+
+  setSubtitle(text, speakerLabel = '', duration = 4.2) {
+    this.dom.subtitleText.textContent = text;
+    if (speakerLabel) {
+      this.dom.subtitleSpeaker.textContent = speakerLabel;
+      this.dom.subtitleSpeaker.hidden = false;
+    } else {
+      this.dom.subtitleSpeaker.hidden = true;
+    }
+    this.subtitleTimer = duration;
+  }
+
+  showDelta(text) {
+    this.dom.floatingDelta.textContent = text;
+    this.dom.floatingDelta.classList.add('show');
+    this.deltaTimer = 1.65;
+  }
+
+  triggerDart() {
+    if (this.dartCooldown > 0 || this.dartEnergy < 0.35) return;
+
+    this.dartEnergy = Math.max(0, this.dartEnergy - 0.42);
+    this.dartCooldown = 0.28;
+    this.dartFlash = 0.25;
+    this.sound.playDart();
+
+    // Determine dash direction from pressed keys or backward-away from threat
+    this.fwdVec.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    this.rightVec.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    const dashDir = new THREE.Vector3();
+
+    if (this.keys.has('KeyW')) dashDir.add(this.fwdVec);
+    if (this.keys.has('KeyS')) dashDir.sub(this.fwdVec);
+    if (this.keys.has('KeyD')) dashDir.add(this.rightVec);
+    if (this.keys.has('KeyA')) dashDir.sub(this.rightVec);
+    if (this.keys.has('Space') || this.keys.has('KeyQ')) dashDir.y += 0.7;
+    if (this.keys.has('KeyC') || this.keys.has('KeyE')) dashDir.y -= 0.7;
+
+    if (dashDir.lengthSq() < 0.01) {
+      // Smart escape: dash backward & slightly up when dodging a slap
+      dashDir.copy(this.fwdVec).multiplyScalar(-1);
+      dashDir.y += 0.45;
+    }
+    dashDir.normalize();
+    this.vel.copy(dashDir.multiplyScalar(7.6));
+
+    // Break out of drinking lock immediately!
+    if (this.drinkingTarget) {
+      this.finishBite();
+    }
+
+    // If a slap threat was active, reward a crisp NEAR MISS!
+    if (this.slapThreat) {
+      this.nearMisses += 1;
+      this.slapThreat.npc.slapCooldown = 1.8;
+      this.slapThreat.npc.awareness = 0.35;
+      this.slapThreat = null;
+      this.chars.handGroup.visible = false;
+      this.sound.playNearMiss();
+      this.showDelta('NEAR MISS!');
+      if (!this.heard.away) {
+        this.heard.away = true;
+        this.say('And away. The perfect crime.', 'narrator', 3.4);
+      }
+    }
+  }
+
+  finishBite() {
+    if (!this.drinkingTarget) return;
+    const gained = this.carriedMg - this.drinkingBiteStartMg;
+    if (gained >= 0.15) {
+      this.bites += 1;
+      this.showDelta(`+${gained.toFixed(1)} mg`);
+    }
+    this.drinkingTarget = null;
+  }
+
+  updateEscalation() {
+    const total = this.homeMg + this.carriedMg;
+    if (total >= 5.0 && this.escalation !== 'feverish') {
+      this.escalation = 'feverish';
+      this.dom.escalationBadge.hidden = false;
+      this.dom.escalationBadge.className = 'escalation-badge feverish';
+      this.dom.escalationTitle.textContent = 'FEVERISH';
+      this.dom.escalationSub.textContent = 'the lights are on';
+      this.dom.feverVignette.classList.add('active');
+      if (!this.lightsTriggered) {
+        this.lightsTriggered = true;
+        this.sound.playLightSwitch();
+        this.say('Someone has switched on a very pretty light. Now they are hunting her.', 'narrator', 5.2, true);
+      }
+    } else if (total >= 3.0 && this.escalation !== 'flushed' && this.escalation !== 'feverish') {
+      this.escalation = 'flushed';
+      this.dom.escalationBadge.hidden = false;
+      this.dom.escalationBadge.className = 'escalation-badge flushed';
+      this.dom.escalationTitle.textContent = 'FLUSHED';
+      this.dom.escalationSub.textContent = 'they have begun to scratch';
+      if (!this.heard.flushed) {
+        this.heard.flushed = true;
+        this.say('With every drop, their heart beats faster. They have begun to scratch.', 'narrator', 4.6);
+      }
+    } else if (total >= 0.3 && this.escalation === 'none') {
+      this.escalation = 'buzzed';
+      this.dom.escalationBadge.hidden = false;
+      this.dom.escalationBadge.className = 'escalation-badge';
+      this.dom.escalationTitle.textContent = 'BUZZED';
+      this.dom.escalationSub.textContent = 'first blood';
+    }
+  }
+
+  bankBloodIfOutside() {
+    const neededToWin = Math.max(0.05, GOAL_MG - this.homeMg);
+    const readyToBank = this.carriedMg >= MIN_TRIP_MG || this.carriedMg >= neededToWin;
+    if (this.pos.z > WINDOW_PORTAL.z + 0.55 && readyToBank) {
+      const amount = this.carriedMg;
+      this.homeMg = Math.min(GOAL_MG, this.homeMg + amount);
+      this.carriedMg = 0;
+      this.bankFlashTimer = 0.7;
+      this.sound.playBankChime();
+      this.showDelta(`BANKED +${amount.toFixed(1)} mg HOME`);
+
+      if (this.homeMg >= GOAL_MG - 0.01) {
+        this.triggerVictory();
+      } else {
+        const rem = (GOAL_MG - this.homeMg).toFixed(1);
+        this.say(`Safe in the night air. ${rem} milligrams left to bring home.`, 'narrator', 4.2, true);
+      }
+    }
+  }
+
+  drawBloodSplat() {
+    const canvas = this.dom.splatCanvas;
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    const ctx = canvas.getContext('2d');
+    const cx = canvas.width * 0.5;
+    const cy = canvas.height * 0.5;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // Warm skin slap background tint
+    const bg = ctx.createRadialGradient(cx, cy, 40, cx, cy, canvas.width * 0.65);
+    bg.addColorStop(0, 'rgba(185, 28, 28, 0.58)');
+    bg.addColorStop(0.55, 'rgba(110, 14, 22, 0.62)');
+    bg.addColorStop(1, 'rgba(20, 6, 8, 0.85)');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Organic blood smear droplets
+    ctx.fillStyle = 'rgba(153, 27, 27, 0.88)';
+    for (let i = 0; i < 24; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const dist = Math.random() * 190;
+      const r = 8 + Math.random() * 34;
+      ctx.beginPath();
+      ctx.ellipse(
+        cx + Math.cos(a) * dist,
+        cy + Math.sin(a) * dist,
+        r,
+        r * (0.5 + Math.random() * 0.7),
+        a,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+
+    // Squashed dark silhouette in the center
+    ctx.strokeStyle = 'rgba(15, 10, 10, 0.86)';
+    ctx.lineWidth = 4;
+    for (let l = 0; l < 6; l++) {
+      const a = (l / 6) * Math.PI * 2 + 0.3;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(a) * (46 + l * 4), cy + Math.sin(a) * (38 + l * 3));
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(18, 12, 12, 0.9)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 24, 10, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    canvas.classList.add('visible');
+  }
+
+  triggerSlapped(npc) {
+    if (this.mode !== 'playing') return;
+    this.mode = 'slapped';
+    this.slappedBy = npc.name;
+    this.sound.playSlap();
+    this.drawBloodSplat();
+    this.chars.handGroup.visible = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+
+    this.dom.hudTopLeft.hidden = true;
+    this.dom.hudBottom.hidden = true;
+    this.dom.crosshairWrap.hidden = true;
+    this.dom.escalationBadge.hidden = true;
+    this.dom.btnPause.hidden = true;
+    this.dom.markersLayer.innerHTML = '';
+
+    this.dom.endOverlay.classList.remove('victory');
+    this.dom.endModeLine.textContent = `DAILY · Carry ${(this.homeMg + this.carriedMg).toFixed(1)} / ${GOAL_MG.toFixed(1)} mg & escape`;
+    this.dom.endLived.textContent = `SHE LIVED ${formatShortTime(this.elapsed)}`;
+    this.dom.endTitle.textContent = `SLAPPED BY ${npc.name}`;
+    this.dom.statBlood.textContent = `${this.totalDrunkMg.toFixed(1)} mg`;
+    this.dom.statBites.textContent = String(this.bites + (this.drinkingTarget ? 1 : 0));
+    this.dom.statMisses.textContent = String(this.nearMisses);
+    this.dom.endQuote.textContent = 'And that, I am afraid, is nature.';
+    this.dom.endOverlay.hidden = false;
+
+    this.say('And that, I am afraid, is nature.', 'narrator', 5, true);
+  }
+
+  triggerVictory() {
+    this.mode = 'victory';
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.dom.hudTopLeft.hidden = true;
+    this.dom.hudBottom.hidden = true;
+    this.dom.crosshairWrap.hidden = true;
+    this.dom.escalationBadge.hidden = true;
+    this.dom.btnPause.hidden = true;
+    this.dom.markersLayer.innerHTML = '';
+
+    this.dom.endOverlay.classList.add('victory');
+    this.dom.endModeLine.textContent = `DAILY · ${GOAL_MG.toFixed(1)} / ${GOAL_MG.toFixed(1)} mg home`;
+    this.dom.endLived.textContent = `ESCAPED IN ${formatShortTime(this.elapsed)}`;
+    this.dom.endTitle.textContent = 'NIGHT SURVIVED';
+    this.dom.statBlood.textContent = `${this.totalDrunkMg.toFixed(1)} mg`;
+    this.dom.statBites.textContent = String(this.bites);
+    this.dom.statMisses.textContent = String(this.nearMisses);
+    this.dom.endQuote.textContent = 'Full bellied and gone before morning. A quiet triumph.';
+    this.dom.endOverlay.hidden = false;
+
+    this.say('Full bellied and gone before morning. A quiet triumph.', 'narrator', 5.5, true);
+  }
+
+  resolveCollisions(nextPos) {
+    // World outer box
+    nextPos.x = THREE.MathUtils.clamp(nextPos.x, ROOM_BOUNDS.minX, ROOM_BOUNDS.maxX);
+    nextPos.y = THREE.MathUtils.clamp(nextPos.y, ROOM_BOUNDS.minY, ROOM_BOUNDS.maxY);
+    nextPos.z = THREE.MathUtils.clamp(nextPos.z, ROOM_BOUNDS.minZ, ROOM_BOUNDS.maxZ);
+
+    // Front wall with torn window screen portal at z = 5.0
+    const wallThick = 0.24;
+    if (Math.abs(nextPos.z - WINDOW_PORTAL.z) < wallThick) {
+      const inWindow =
+        Math.abs(nextPos.x - WINDOW_PORTAL.x) < WINDOW_PORTAL.halfW &&
+        Math.abs(nextPos.y - WINDOW_PORTAL.y) < WINDOW_PORTAL.halfH;
+      if (!inWindow) {
+        // Push back to whichever side the player came from
+        if (this.pos.z >= WINDOW_PORTAL.z) {
+          nextPos.z = WINDOW_PORTAL.z + wallThick;
+        } else {
+          nextPos.z = WINDOW_PORTAL.z - wallThick;
+        }
+      }
+    }
+
+    // Simple furniture AABB separation
+    for (const o of this.world.obstacles) {
+      if (
+        nextPos.x > o.minX &&
+        nextPos.x < o.maxX &&
+        nextPos.y > o.minY &&
+        nextPos.y < o.maxY &&
+        nextPos.z > o.minZ &&
+        nextPos.z < o.maxZ
+      ) {
+        nextPos.y = o.maxY + 0.02;
+      }
+    }
+  }
+
+  updatePlaying(dt, t) {
+    this.elapsed += dt;
+
+    // 1. Keyboard look (Arrow keys)
+    const turnSpeed = 2.05;
+    if (this.keys.has('ArrowLeft')) this.yaw += turnSpeed * dt;
+    if (this.keys.has('ArrowRight')) this.yaw -= turnSpeed * dt;
+    if (this.keys.has('ArrowUp')) this.pitch = THREE.MathUtils.clamp(this.pitch + 1.55 * dt, -1.18, 1.18);
+    if (this.keys.has('ArrowDown')) this.pitch = THREE.MathUtils.clamp(this.pitch - 1.55 * dt, -1.18, 1.18);
+
+    // Breath scent mode
+    const breathMode = this.keys.has('KeyR') || this.mouseDownRight;
+    this.dom.breathVignette.classList.toggle('active', breathMode);
+    if (breathMode && !this.heard.breath) {
+      this.heard.breath = true;
+      this.say('She cannot see them yet. But she can smell them breathing.', 'narrator', 4.4);
+    }
+
+    // 2. Determine bite lock candidate
+    this.camera.getWorldDirection(this.fwdVec);
+    let bestNpc = null;
+    let bestScore = Infinity;
+    for (const npc of this.chars.npcs) {
+      const bp = npc.getBiteWorldPos(this.tempVec);
+      const dist = this.pos.distanceTo(bp);
+      if (dist < 1.65) {
+        const dirTo = bp.clone().sub(this.pos).normalize();
+        const dot = dirTo.dot(this.fwdVec);
+        if (dot > 0.62) {
+          const score = dist - dot * 0.6;
+          if (score < bestScore) {
+            bestScore = score;
+            bestNpc = npc;
+          }
+        }
+      }
+    }
+    this.lockedTarget = bestNpc;
+
+    // Hold F / Enter / Left Click to land & drink
+    const holdDrink = this.keys.has('KeyF') || this.keys.has('Enter') || this.mouseDownLeft;
+
+    if (holdDrink && (this.drinkingTarget || this.lockedTarget)) {
+      if (!this.drinkingTarget) {
+        this.drinkingTarget = this.lockedTarget;
+        this.drinkingBiteStartMg = this.carriedMg;
+        if (!this.heard.firstBite) {
+          this.heard.firstBite = true;
+          this.say('Skin. Warm and thin. She lowers the needle.', 'narrator', 4.0);
+        }
+      }
+
+      const npc = this.drinkingTarget;
+      const bp = npc.getBiteWorldPos(this.tempVec);
+      const hoverPos = bp.clone().add(this.pos.clone().sub(bp).normalize().multiplyScalar(0.32));
+      this.pos.lerp(hoverPos, Math.min(1, dt * 8));
+      this.vel.multiplyScalar(0.75);
+
+      // Drain blood smoothly
+      const gain = npc.drinkRate * dt;
+      this.carriedMg += gain;
+      this.totalDrunkMg += gain;
+      npc.irritation = Math.min(1, npc.irritation + dt * 0.55);
+
+      // Raise awareness faster when flushed / feverish
+      const escMult = this.escalation === 'feverish' ? 1.55 : this.escalation === 'flushed' ? 1.25 : 1.0;
+      npc.awareness = Math.min(1, npc.awareness + npc.awarenessRate * escMult * dt);
+
+      if (npc.awareness >= 1.0 && !this.slapThreat && npc.slapCooldown <= 0) {
+        this.startSlapThreat(npc);
+      }
+
+      this.updateEscalation();
+    } else {
+      if (this.drinkingTarget) {
+        this.finishBite();
+      }
+
+      // Free-flight movement
+      const weightPenalty = 1 - Math.min(0.28, this.carriedMg * 0.035);
+      const moveSpeed = 3.9 * weightPenalty;
+      const flatFwd = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+      const flatRight = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+      const desired = new THREE.Vector3();
+
+      if (this.keys.has('KeyW')) desired.add(flatFwd);
+      if (this.keys.has('KeyS')) desired.sub(flatFwd);
+      if (this.keys.has('KeyD')) desired.add(flatRight);
+      if (this.keys.has('KeyA')) desired.sub(flatRight);
+      if (this.keys.has('Space') || this.keys.has('KeyQ')) desired.y += 0.9;
+      if (this.keys.has('KeyC') || this.keys.has('KeyE')) desired.y -= 0.9;
+
+      if (desired.lengthSq() > 0) desired.normalize().multiplyScalar(moveSpeed);
+
+      this.vel.lerp(desired, Math.min(1, dt * 6.5));
+      const nextPos = this.pos.clone().addScaledVector(this.vel, dt);
+      this.resolveCollisions(nextPos);
+      this.pos.copy(nextPos);
+
+      // Subtle roll banking when strafing
+      const strafe = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
+      this.roll += (-strafe * 0.08 - this.roll) * Math.min(1, dt * 7);
+    }
+
+    // Regenerate dart energy & cool down NPCs when not actively feeding on them
+    this.dartCooldown = Math.max(0, this.dartCooldown - dt);
+    this.dartEnergy = Math.min(1, this.dartEnergy + dt * 0.34);
+    for (const npc of this.chars.npcs) {
+      if (npc !== this.drinkingTarget) {
+        npc.awareness = Math.max(0, npc.awareness - dt * 0.14);
+        npc.irritation = Math.max(0, npc.irritation - dt * 0.06);
+      }
+    }
+
+    // Trigger torn-screen entry voice line once inside
+    if (this.pos.z < WINDOW_PORTAL.z - 0.6 && !this.heard.screen) {
+      this.heard.screen = true;
+      this.say('A torn screen is an open door. Hold R to follow their breath.', 'narrator', 4.6);
+    }
+
+    // Easter eggs: sleeping dog & old socks!
+    if (!this.heard.dog && this.pos.distanceTo(this.world.dogTargetPos) < 1.15) {
+      this.heard.dog = true;
+      this.say('Not the dog. Far too much fur.', 'narrator', 3.6);
+    }
+    if (!this.heard.socks && this.pos.distanceTo(this.world.socksPos) < 1.3) {
+      this.heard.socks = true;
+      this.say('Ah. Old socks. To her, this is perfume.', 'narrator', 4.2);
+    }
+
+    // Update active slap threat countdown & giant swinging hand animation
+    if (this.slapThreat) {
+      this.slapThreat.timer -= dt;
+      const p = 1 - Math.max(0, this.slapThreat.timer / this.slapThreat.maxTime);
+      this.dangerFlashTimer = Math.max(this.dangerFlashTimer, 0.12);
+
+      // Position giant hand in front-right sweeping toward the lens
+      this.chars.handGroup.visible = true;
+      this.camera.getWorldDirection(this.fwdVec);
+      this.rightVec.crossVectors(this.fwdVec, this.upVec).normalize();
+      const handDist = THREE.MathUtils.lerp(1.45, 0.28, p * p);
+      const sideOffset = THREE.MathUtils.lerp(0.95, 0.02, p);
+      this.chars.handGroup.position
+        .copy(this.pos)
+        .addScaledVector(this.fwdVec, handDist)
+        .addScaledVector(this.rightVec, sideOffset);
+      this.chars.handGroup.lookAt(this.pos);
+
+      // Escaped out of reach? Count as near miss!
+      const distFromNpc = this.pos.distanceTo(this.slapThreat.startPos);
+      if (distFromNpc > 1.75) {
+        this.nearMisses += 1;
+        this.slapThreat.npc.slapCooldown = 1.6;
+        this.slapThreat.npc.awareness = 0.25;
+        this.slapThreat = null;
+        this.chars.handGroup.visible = false;
+        this.sound.playNearMiss();
+        this.showDelta('NEAR MISS!');
+      } else if (this.slapThreat.timer <= 0) {
+        this.triggerSlapped(this.slapThreat.npc);
+        return;
+      }
+    }
+
+    // Check banking blood outside through torn screen
+    this.bankBloodIfOutside();
+
+    // Update camera transform with gentle mosquito hover bob
+    const bobAmp = this.drinkingTarget || this.reducedMotion ? 0 : 0.016;
+    this.camera.position.set(
+      this.pos.x,
+      this.pos.y + Math.sin(t * 4.2) * bobAmp,
+      this.pos.z
+    );
+    const euler = new THREE.Euler(this.pitch, this.yaw, this.reducedMotion ? 0 : this.roll, 'YXZ');
+    this.camera.quaternion.setFromEuler(euler);
+
+    // Update 3D subsystems & continuous audio
+    const speed = this.vel.length();
+    this.rig.update(t, { speed, drinking: Boolean(this.drinkingTarget), carriedMg: this.carriedMg });
+    this.world.update(t, { feverish: this.escalation === 'feverish', breathMode });
+    this.chars.updateNPCs(t, dt, { breathMode, feverish: this.escalation === 'feverish' });
+
+    const maxDanger = this.slapThreat
+      ? 1 - this.slapThreat.timer / this.slapThreat.maxTime
+      : this.drinkingTarget
+        ? this.drinkingTarget.awareness
+        : 0;
+    this.sound.updateContinuous(dt, {
+      playing: true,
+      speed,
+      drinking: Boolean(this.drinkingTarget),
+      carriedMg: this.carriedMg,
+      dangerLevel: maxDanger,
+      feverish: this.escalation === 'feverish',
+    });
+
+    this.updateHud(breathMode, maxDanger);
+    this.updateMarkers(breathMode);
+  }
+
+  startSlapThreat(npc) {
+    const mult = this.escalation === 'feverish' ? 0.78 : this.escalation === 'flushed' ? 0.9 : 1.0;
+    this.slapThreat = {
+      npc,
+      maxTime: npc.reactionTime * mult,
+      timer: npc.reactionTime * mult,
+      startPos: this.pos.clone(),
+    };
+    this.say(npc.shoutLine, npc.name, 2.4, true);
+  }
+
+  updateHud(breathMode = false, dangerLevel = 0) {
+    this.dom.hudTimer.textContent = formatTime(this.elapsed);
+    this.dom.hudHome.textContent = `${this.homeMg.toFixed(1)} / ${GOAL_MG.toFixed(1)} mg home`;
+    this.dom.hudBites.textContent = `${this.bites} BITE${this.bites === 1 ? '' : 'S'}`;
+    this.dom.hudMisses.textContent = `${this.nearMisses} NEAR MISS${this.nearMisses === 1 ? '' : 'ES'}`;
+
+    const needed = Math.max(0.05, GOAL_MG - this.homeMg);
+    const readyOut = this.carriedMg >= MIN_TRIP_MG || this.carriedMg >= needed;
+    this.dom.hudTripPill.classList.toggle('ready', readyOut);
+    this.dom.hudTripPill.textContent = readyOut
+      ? 'ESCAPE THROUGH TORN SCREEN!'
+      : `BRING ${Math.min(MIN_TRIP_MG, needed).toFixed(1)} MG HOME TO BANK`;
+
+    this.dom.carriedMg.textContent = `${this.carriedMg.toFixed(1)} mg`;
+    this.dom.carryState.textContent =
+      this.escalation === 'none' ? '' : this.escalation.toUpperCase();
+    this.dom.bloodBarFill.style.width = `${Math.min(100, (this.carriedMg / GOAL_MG) * 100)}%`;
+    this.dom.dartFill.style.width = `${this.dartEnergy * 100}%`;
+
+    // Crosshair & Warning Arc
+    this.dom.crosshairWrap.classList.toggle('locked', Boolean(this.lockedTarget && !this.drinkingTarget));
+    this.dom.crosshairWrap.classList.toggle('drinking', Boolean(this.drinkingTarget));
+    const offset = RING_CIRCUMFERENCE * (1 - dangerLevel);
+    this.dom.warningArc.style.strokeDashoffset = String(offset);
+    this.dom.warningArc.style.stroke = dangerLevel > 0.72 ? '#ef4444' : '#f59e0b';
+
+    if (this.slapThreat) {
+      this.dom.incomingAlert.hidden = false;
+      this.dom.actionPrompt.hidden = true;
+    } else {
+      this.dom.incomingAlert.hidden = true;
+      if (this.drinkingTarget) {
+        this.dom.actionPrompt.hidden = false;
+        this.dom.actionKey.textContent = 'HOLD F';
+        this.dom.actionText.textContent = `DRINKING · ${this.drinkingTarget.name}`;
+      } else if (this.lockedTarget) {
+        this.dom.actionPrompt.hidden = false;
+        this.dom.actionKey.textContent = 'HOLD F / CLICK';
+        this.dom.actionText.textContent = `LAND ON ${this.lockedTarget.biteLabel}`;
+      } else {
+        this.dom.actionPrompt.hidden = true;
+      }
+    }
+
+    // FX fades
+    this.dom.dangerFlash.style.opacity = String(this.dangerFlashTimer);
+    this.dom.bankFlash.style.opacity = String(this.bankFlashTimer);
+  }
+
+  setMarker(id, worldPos, text, cls) {
+    let el = this.markerEls.get(id);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = `world-marker ${cls}`;
+      el.textContent = text;
+      this.dom.markersLayer.appendChild(el);
+      this.markerEls.set(id, el);
+    }
+    const p = worldPos.clone().project(this.camera);
+    const inFront = p.z < 1;
+    if (!inFront) {
+      el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    el.className = `world-marker ${cls}`;
+    el.textContent = text;
+    const xRaw = (p.x * 0.5 + 0.5) * window.innerWidth;
+    const yRaw = (-p.y * 0.5 + 0.5) * window.innerHeight;
+    const halfW = (el.offsetWidth || 120) * 0.5 + 14;
+    const halfH = (el.offsetHeight || 24) * 0.5 + 14;
+    const x = THREE.MathUtils.clamp(xRaw, halfW, Math.max(halfW, window.innerWidth - halfW));
+    const y = THREE.MathUtils.clamp(yRaw, halfH + 34, Math.max(halfH + 34, window.innerHeight - halfH - 54));
+    el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+  }
+
+  hideMarker(id) {
+    const el = this.markerEls.get(id);
+    if (el) el.hidden = true;
+  }
+
+  updateMarkers(breathMode) {
+    // Entry guide while still outside and empty
+    const needed = Math.max(0.05, GOAL_MG - this.homeMg);
+    const readyOut = this.carriedMg >= MIN_TRIP_MG || this.carriedMg >= needed;
+    const winPos = new THREE.Vector3(WINDOW_PORTAL.x, WINDOW_PORTAL.y, WINDOW_PORTAL.z);
+
+    if (this.pos.z > WINDOW_PORTAL.z + 0.3 && !readyOut) {
+      this.setMarker('portal', winPos, 'THROUGH THE TORN SCREEN', 'entry');
+    } else if (readyOut) {
+      this.setMarker('portal', winPos, 'WAY OUT →', 'wayout');
+    } else {
+      this.hideMarker('portal');
+    }
+
+    // Human warm-skin markers in breath mode or when close
+    for (const npc of this.chars.npcs) {
+      const hp = npc.getHeadWorldPos(this.tempVec).add(new THREE.Vector3(0, 0.35, 0));
+      const d = this.pos.distanceTo(hp);
+      if (breathMode || d < 2.2) {
+        this.setMarker(npc.id, hp, breathMode ? `WARM SKIN · ${npc.name}` : npc.name, 'warm');
+      } else {
+        this.hideMarker(npc.id);
+      }
+    }
+
+    // Old socks scent marker in breath mode
+    if (breathMode) {
+      this.setMarker('socks', this.world.socksPos.clone().add(new THREE.Vector3(0, 0.35, 0)), 'OLD SOCKS', 'sock');
+    } else {
+      this.hideMarker('socks');
+    }
+  }
+
+  loop(now) {
+    requestAnimationFrame(this.loop);
+    const dt = Math.min(0.05, (now - this.lastFrame) / 1000);
+    this.lastFrame = now;
+
+    // Fade timers
+    if (this.dangerFlashTimer > 0) this.dangerFlashTimer = Math.max(0, this.dangerFlashTimer - dt * 1.4);
+    if (this.bankFlashTimer > 0) this.bankFlashTimer = Math.max(0, this.bankFlashTimer - dt * 1.1);
+    if (this.deltaTimer > 0) {
+      this.deltaTimer -= dt;
+      if (this.deltaTimer <= 0) this.dom.floatingDelta.classList.remove('show');
+    }
+    if (this.subtitleTimer > 0 && this.mode !== 'title') {
+      this.subtitleTimer -= dt;
+      if (this.subtitleTimer <= 0) {
+        this.dom.subtitleText.textContent = '';
+        this.dom.subtitleSpeaker.hidden = true;
+      }
+    }
+
+    if (this.mode === 'title') {
+      this.titleTime += dt;
+      const sway = this.reducedMotion ? 0 : Math.sin(this.titleTime * 0.42) * 0.45;
+      const bob = this.reducedMotion ? 0 : Math.cos(this.titleTime * 0.65) * 0.09;
+      this.camera.position.set(sway, 2.15 + bob, 10.6);
+      this.camera.lookAt(0, 2.48, 4.8);
+      this.rig.update(this.titleTime, { speed: 0.4, drinking: false, carriedMg: 0 });
+      this.world.update(this.titleTime, { feverish: false, breathMode: false });
+      this.chars.updateNPCs(this.titleTime, dt, { breathMode: false, feverish: false });
+      this.sound.updateContinuous(dt, {
+        playing: false,
+        speed: 0,
+        drinking: false,
+        carriedMg: 0,
+        dangerLevel: 0,
+        feverish: false,
+      });
+    } else if (this.mode === 'playing') {
+      this.updatePlaying(dt, now * 0.001);
+    } else {
+      // paused / slapped / victory
+      this.sound.updateContinuous(dt, {
+        playing: false,
+        speed: 0,
+        drinking: false,
+        carriedMg: 0,
+        dangerLevel: 0,
+        feverish: false,
+      });
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  }
+}
