@@ -550,3 +550,149 @@ export function createBeddingTexture() {
   }
   return finalizeTex(canvas, 2, 2, true);
 }
+
+// Asphalt roof shingles PBR pair
+export function createShinglePBR() {
+  const { canvas: col, ctx } = makeCanvas(512, 512);
+  const { canvas: bmp, ctx: bctx } = makeCanvas(512, 512);
+  ctx.fillStyle = '#1e2633';
+  ctx.fillRect(0, 0, 512, 512);
+  bctx.fillStyle = '#606060';
+  bctx.fillRect(0, 0, 512, 512);
+
+  const rows = 10;
+  const cols = 6;
+  const rh = 512 / rows;
+  const cw = 512 / cols;
+  for (let r = 0; r < rows; r++) {
+    const off = (r % 2) * (cw * 0.5);
+    for (let c = -1; c <= cols; c++) {
+      const shade = 30 + ((r * 13 + c * 17) % 18);
+      ctx.fillStyle = `rgb(${shade}, ${shade + 7}, ${shade + 18})`;
+      ctx.fillRect(c * cw + off + 2, r * rh + 2, cw - 4, rh - 4);
+      // subtle mineral speckle
+      for (let s = 0; s < 14; s++) {
+        ctx.fillStyle = s % 2 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.22)';
+        ctx.fillRect(c * cw + off + 4 + Math.random() * (cw - 8), r * rh + 4 + Math.random() * (rh - 8), 2, 2);
+      }
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(c * cw + off, r * rh + rh - 4, cw, 4);
+      bctx.fillStyle = '#c8c8c8';
+      bctx.fillRect(c * cw + off + 2, r * rh + 2, cw - 4, rh - 6);
+      bctx.fillStyle = '#202020';
+      bctx.fillRect(c * cw + off, r * rh + rh - 4, cw, 4);
+    }
+  }
+  return {
+    map: finalizeTex(col, 6, 2, true),
+    bumpMap: finalizeTex(bmp, 6, 2, false),
+  };
+}
+
+// Clapboard siding bump map for realistic dusk shadows
+export function createSidingBump() {
+  const { canvas, ctx } = makeCanvas(512, 512);
+  const rows = 14;
+  const h = 512 / rows;
+  for (let i = 0; i < rows; i++) {
+    const g = ctx.createLinearGradient(0, i * h, 0, (i + 1) * h);
+    g.addColorStop(0, '#c8c8c8');
+    g.addColorStop(0.84, '#6e6e6e');
+    g.addColorStop(1, '#121212');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, i * h, 512, h);
+  }
+  return finalizeTex(canvas, 6, 2, false);
+}
+
+// Botanical foliage texture for trees & shrubs
+export function createFoliageTexture() {
+  const { canvas, ctx } = makeCanvas(256, 256);
+  ctx.fillStyle = '#1f472c';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 650; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    const rx = 5 + Math.random() * 9;
+    const ry = 3 + Math.random() * 5;
+    const shades = ['#193b24', '#265836', '#2f6a40', '#1d442a', '#3b7444'];
+    ctx.fillStyle = shades[i % shades.length];
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.random() * Math.PI);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  return finalizeTex(canvas, 2, 2, true);
+}
+
+// Stone paver texture for real 3D walkway slabs
+export function createStonePaverTexture() {
+  const { canvas, ctx } = makeCanvas(256, 256);
+  ctx.fillStyle = '#6c6862';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 900; i++) {
+    const v = 80 + Math.floor(Math.random() * 70);
+    ctx.fillStyle = `rgba(${v},${v - 2},${v - 5},0.35)`;
+    ctx.fillRect(Math.random() * 256, Math.random() * 256, 4 + Math.random() * 5, 4 + Math.random() * 5);
+  }
+  return finalizeTex(canvas, 1, 1, true);
+}
+
+// Soft translucent veined mosquito wing texture
+export function createWingTexture() {
+  const { canvas, ctx } = makeCanvas(256, 128);
+  ctx.clearRect(0, 0, 256, 128);
+  const g = ctx.createRadialGradient(80, 64, 10, 128, 64, 120);
+  g.addColorStop(0, 'rgba(219, 234, 254, 0.34)');
+  g.addColorStop(0.55, 'rgba(196, 181, 253, 0.16)');
+  g.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.ellipse(128, 64, 118, 44, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Delicate veins
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.42)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(10, 64);
+  ctx.quadraticCurveTo(130, 32, 238, 60);
+  ctx.moveTo(10, 64);
+  ctx.quadraticCurveTo(120, 64, 230, 74);
+  ctx.moveTo(60, 56);
+  ctx.quadraticCurveTo(140, 82, 200, 92);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Soft feathered volumetric window light beam texture (zero hard cone edges!)
+export function createLightBeamTexture() {
+  const { canvas, ctx } = makeCanvas(256, 256);
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0.0, 'rgba(255, 224, 160, 0.45)');
+  g.addColorStop(0.35, 'rgba(255, 214, 140, 0.16)');
+  g.addColorStop(0.75, 'rgba(255, 205, 130, 0.04)');
+  g.addColorStop(1.0, 'rgba(255, 200, 120, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Horizontal soft falloff mask
+  ctx.globalCompositeOperation = 'destination-in';
+  const hg = ctx.createLinearGradient(0, 0, 256, 0);
+  hg.addColorStop(0.0, 'rgba(0,0,0,0)');
+  hg.addColorStop(0.28, 'rgba(0,0,0,1)');
+  hg.addColorStop(0.72, 'rgba(0,0,0,1)');
+  hg.addColorStop(1.0, 'rgba(0,0,0,0)');
+  ctx.fillStyle = hg;
+  ctx.fillRect(0, 0, 256, 256);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}

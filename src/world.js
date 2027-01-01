@@ -6,16 +6,20 @@ import {
   createCurtainTexture,
   createDeckWoodTexture,
   createFabricBump,
+  createFoliageTexture,
   createGlowSpriteTexture,
   createGrassTexture,
+  createLightBeamTexture,
   createMarbleTexture,
   createMarqueeBannerTexture,
   createPaintingTexture,
   createPizzaTexture,
   createPlasterBump,
   createRugTexture,
+  createShinglePBR,
+  createSidingBump,
   createStarfieldSkyTexture,
-  createStonePathTexture,
+  createStonePaverTexture,
   createTileTexture,
   createTornScreenTexture,
   createTvTexture,
@@ -158,14 +162,26 @@ export function buildWorld(scene) {
   lawn.receiveShadow = true;
   worldGroup.add(lawn);
 
-  // Stepping stone path leading from lawn to torn screen
-  const stonePath = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.1, 8.2),
-    new THREE.MeshStandardMaterial({ map: createStonePathTexture(), roughness: 0.9 })
-  );
-  stonePath.rotation.x = -Math.PI / 2;
-  stonePath.position.set(0, 0.01, 9.6);
-  worldGroup.add(stonePath);
+  // Real 3D beveled stone pavers leading to the torn screen
+  const paverMat = new THREE.MeshStandardMaterial({
+    map: createStonePaverTexture(),
+    roughness: 0.88,
+  });
+  [
+    [0.0, 6.2, 0.72, 0.42, 0.08],
+    [-0.25, 7.15, 0.78, 0.46, -0.14],
+    [0.18, 8.15, 0.74, 0.44, 0.12],
+    [-0.14, 9.15, 0.8, 0.48, -0.06],
+    [0.12, 10.2, 0.76, 0.46, 0.16],
+    [-0.08, 11.25, 0.82, 0.5, -0.08],
+  ].forEach(([px, pz, sx, sz, ry]) => {
+    const slab = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 0.08, 7), paverMat);
+    slab.scale.set(sx, 1, sz);
+    slab.rotation.y = ry;
+    slab.position.set(px, 0.02, pz);
+    slab.receiveShadow = true;
+    worldGroup.add(slab);
+  });
 
   // Wooden patio deck under sliding glass door
   const patioDeck = new THREE.Mesh(
@@ -233,10 +249,11 @@ export function buildWorld(scene) {
   buildFence(0.28, 2.0, 22, 14.0, 1.0, 15.5);
   buildFence(28.3, 2.0, 0.28, 0, 1.0, 26.2);
 
-  // Branching backyard trees with layered foliage
+  // Branching backyard trees with layered botanical foliage
+  const foliageTex = createFoliageTexture();
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3e2a1b, roughness: 0.96 });
-  const leafDark = new THREE.MeshStandardMaterial({ color: 0x1c3d28, roughness: 0.9 });
-  const leafMid = new THREE.MeshStandardMaterial({ color: 0x265234, roughness: 0.88 });
+  const leafDark = new THREE.MeshStandardMaterial({ map: foliageTex, color: 0x2f5e3b, roughness: 0.92 });
+  const leafMid = new THREE.MeshStandardMaterial({ map: foliageTex, color: 0x3f7849, roughness: 0.9 });
   const treeCoords = [
     [-10.8, 8.6, 1.15],
     [-11.6, 17.5, 1.35],
@@ -375,7 +392,12 @@ export function buildWorld(scene) {
   const tealWallMat = new THREE.MeshStandardMaterial({ color: 0x135361, bumpMap: plasterBump, bumpScale: 0.02, roughness: 0.9 });
   const creamWallMat = new THREE.MeshStandardMaterial({ color: 0xbcae98, bumpMap: plasterBump, bumpScale: 0.018, roughness: 0.92 });
   const bedroomWallMat = new THREE.MeshStandardMaterial({ color: 0x202d40, bumpMap: plasterBump, bumpScale: 0.02, roughness: 0.94 });
-  const sidingMat = new THREE.MeshStandardMaterial({ map: createBlueSidingTexture(), roughness: 0.82 });
+  const sidingMat = new THREE.MeshStandardMaterial({
+    map: createBlueSidingTexture(),
+    bumpMap: createSidingBump(),
+    bumpScale: 0.045,
+    roughness: 0.82,
+  });
 
   const addWall = (w, h, d, x, y, z, mat) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -428,14 +450,40 @@ export function buildWorld(scene) {
   addFrontSegment(1.8, 1.3, 6.2, 3.45); // above sliding door
   addFrontSegment(3.4, 4.1, 8.8, 2.05); // right of sliding door
 
-  // Gable roof + orange marquee banner
+  // Shingled gable roof + white fascia trim + rain gutter + corner trim boards
+  const shinglePBR = createShinglePBR();
   const roof = new THREE.Mesh(
-    new THREE.BoxGeometry(22.5, 0.42, 4.2),
-    new THREE.MeshStandardMaterial({ color: 0x222e3e, roughness: 0.9 })
+    new THREE.BoxGeometry(22.5, 0.42, 4.4),
+    new THREE.MeshStandardMaterial({
+      map: shinglePBR.map,
+      bumpMap: shinglePBR.bumpMap,
+      bumpScale: 0.06,
+      roughness: 0.92,
+    })
   );
-  roof.position.set(0.9, 4.45, 5.9);
-  roof.rotation.x = 0.2;
+  roof.position.set(0.9, 4.38, 5.95);
+  roof.rotation.x = 0.22;
+  roof.castShadow = true;
   worldGroup.add(roof);
+
+  // White fascia board & metallic rain gutter
+  const fascia = new THREE.Mesh(new THREE.BoxGeometry(22.6, 0.22, 0.14), trimMat);
+  fascia.position.set(0.9, 4.08, 7.95);
+  worldGroup.add(fascia);
+  const gutter = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.065, 0.065, 22.6, 8),
+    new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.65, roughness: 0.3 })
+  );
+  gutter.rotation.z = Math.PI / 2;
+  gutter.position.set(0.9, 3.96, 8.05);
+  worldGroup.add(gutter);
+
+  // Corner trim boards on front facade
+  [-8.48, 10.35].forEach((cx) => {
+    const board = new THREE.Mesh(new THREE.BoxGeometry(0.24, 4.15, 0.22), trimMat);
+    board.position.set(cx, 2.05, 5.14);
+    worldGroup.add(board);
+  });
 
   const bannerTex = createMarqueeBannerTexture('MOSQUITO · SUMMER NIGHT', 'FLY IN · DRINK 8 MG · ESCAPE');
   const bannerFrame = new THREE.Mesh(
@@ -486,14 +534,34 @@ export function buildWorld(scene) {
   addWall(0.12, 2.85, 0.32, 5.3, 1.425, 5.0, trimMat);
   addWall(0.12, 2.85, 0.32, 7.1, 1.425, 5.0, trimMat);
 
-  // Golden light spill from window
-  const lightSpill = new THREE.Mesh(
-    new THREE.ConeGeometry(2.2, 4.8, 18, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.042, side: THREE.DoubleSide, depthWrite: false })
+  // Soft feathered warm window glow spilling onto the lawn (no hard cone edge!)
+  const beamTex = createLightBeamTexture();
+  const beamMat = new THREE.MeshBasicMaterial({
+    map: beamTex,
+    transparent: true,
+    opacity: 0.52,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  const spillPlane = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 4.2), beamMat);
+  spillPlane.rotation.x = -Math.PI * 0.43;
+  spillPlane.position.set(0, 1.05, 7.05);
+  worldGroup.add(spillPlane);
+
+  const glowFloor = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.6, 4.8),
+    new THREE.MeshBasicMaterial({
+      map: beamTex,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
   );
-  lightSpill.rotation.x = -Math.PI / 2;
-  lightSpill.position.set(0, 1.9, 7.4);
-  worldGroup.add(lightSpill);
+  glowFloor.rotation.x = -Math.PI / 2;
+  glowFloor.position.set(0, 0.04, 7.5);
+  worldGroup.add(glowFloor);
 
   // Billowing curtains
   const curtainMat = new THREE.MeshStandardMaterial({ map: createCurtainTexture(), bumpMap: fabricBump, bumpScale: 0.015, roughness: 0.94, side: THREE.DoubleSide });
@@ -505,31 +573,49 @@ export function buildWorld(scene) {
     curtains.push({ mesh: c, side: idx === 0 ? -1 : 1 });
   });
 
-  // --- EXTERIOR FLOWER BEDS + NECTAR ORBS ---
-  const bushMat = new THREE.MeshStandardMaterial({ color: 0x264e32, roughness: 0.92 });
+  // Layered botanical shrub beds (irregular leaf tufts instead of round spheres!)
+  const shrubMatA = new THREE.MeshStandardMaterial({ map: foliageTex, color: 0x356944, roughness: 0.92 });
+  const shrubMatB = new THREE.MeshStandardMaterial({ map: foliageTex, color: 0x265234, roughness: 0.95 });
+  const stemMat = new THREE.MeshStandardMaterial({ color: 0x2c6638, roughness: 0.9 });
   const petalColors = [0xfda4af, 0xfbbf24, 0xf472b6, 0xfed7aa];
   const nectarOrbs = [];
   const nectarTex = createGlowSpriteTexture('rgba(94, 234, 212, 1)');
   for (let i = 0; i < 20; i++) {
     const bx = -6.5 + i * 0.62 + (Math.random() - 0.5) * 0.25;
-    const bz = 5.7 + Math.random() * 1.4;
-    if (bx > 4.6 && bx < 8.0) continue; // keep patio sliding door clear
-    const r = 0.3 + Math.random() * 0.28;
-    const bush = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), bushMat);
-    bush.position.set(bx, r * 0.65, bz);
-    bush.scale.set(1.2, 0.95, 1.0);
-    worldGroup.add(bush);
+    const bz = 5.75 + Math.random() * 1.3;
+    if (bx > 4.6 && bx < 8.0) continue;
+    const r = 0.26 + Math.random() * 0.2;
+    const shrub = new THREE.Group();
+    shrub.position.set(bx, 0, bz);
+    // Multi-lobe organic leaf clusters
+    for (let k = 0; k < 4; k++) {
+      const lobe = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(r * (0.72 + Math.random() * 0.32), 1),
+        k % 2 === 0 ? shrubMatA : shrubMatB
+      );
+      lobe.position.set((Math.random() - 0.5) * r * 1.3, r * (0.55 + Math.random() * 0.55), (Math.random() - 0.5) * r * 0.9);
+      lobe.scale.set(1.15, 0.85, 1.0);
+      lobe.rotation.set(Math.random() * 2, Math.random() * 2, Math.random() * 2);
+      lobe.castShadow = true;
+      shrub.add(lobe);
+    }
+    worldGroup.add(shrub);
+
     for (let f = 0; f < 3; f++) {
-      const fx = bx + (Math.random() - 0.5) * r;
-      const fy = r * 1.15 + Math.random() * 0.3;
-      const fz = bz + (Math.random() - 0.5) * 0.3;
-      const fMat = new THREE.MeshStandardMaterial({ color: petalColors[(i + f) % petalColors.length], roughness: 0.6 });
+      const fx = bx + (Math.random() - 0.5) * r * 1.2;
+      const fy = r * 1.25 + Math.random() * 0.28;
+      const fz = bz + (Math.random() - 0.5) * 0.32;
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.014, fy * 0.65, 5), stemMat);
+      stem.position.set(fx, fy * 0.55, fz);
+      worldGroup.add(stem);
+
+      const fMat = new THREE.MeshStandardMaterial({ color: petalColors[(i + f) % petalColors.length], roughness: 0.58 });
       const flower = new THREE.Group();
       flower.position.set(fx, fy, fz);
       for (let p = 0; p < 5; p++) {
         const pa = (p / 5) * Math.PI * 2;
         const pet = new THREE.Mesh(new THREE.SphereGeometry(0.058, 6, 5), fMat);
-        pet.scale.set(1.3, 0.45, 0.85);
+        pet.scale.set(1.35, 0.42, 0.85);
         pet.position.set(Math.cos(pa) * 0.068, 0, Math.sin(pa) * 0.068);
         pet.rotation.y = -pa;
         flower.add(pet);
@@ -549,17 +635,33 @@ export function buildWorld(scene) {
     }
   }
 
-  // Outdoor Bug Zapper
+  // Realistic Backyard Bug Zapper with hanging bracket + wire safety cage
   const zapperGroup = new THREE.Group();
-  zapperGroup.position.set(3.4, 2.35, 6.2);
-  const zapCap = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 12), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.6 }));
+  zapperGroup.position.set(3.4, 2.5, 5.75);
+  const cageMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.38, metalness: 0.78 });
+  // Wall mounting arm & hanging hook
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.65), cageMat);
+  arm.position.set(0, 0.56, -0.3);
+  zapperGroup.add(arm);
+  const hook = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.26, 6), cageMat);
+  hook.position.set(0, 0.42, 0);
+  zapperGroup.add(hook);
+
+  const zapCap = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 0.09, 16), cageMat);
   zapCap.position.y = 0.28;
   zapperGroup.add(zapCap);
-  const zapBot = zapCap.clone();
+  const zapBot = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.24, 0.09, 16), cageMat);
   zapBot.position.y = -0.28;
   zapperGroup.add(zapBot);
-  const zapCoreMat = new THREE.MeshStandardMaterial({ color: 0xc4b5fd, emissive: 0x7c3aed, emissiveIntensity: 0.25, transparent: true, opacity: 0.9 });
-  zapperGroup.add(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.48, 12), zapCoreMat));
+  // 8 vertical protective cage bars
+  for (let b = 0; b < 8; b++) {
+    const ba = (b / 8) * Math.PI * 2;
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.56, 6), cageMat);
+    bar.position.set(Math.cos(ba) * 0.2, 0, Math.sin(ba) * 0.2);
+    zapperGroup.add(bar);
+  }
+  const zapCoreMat = new THREE.MeshStandardMaterial({ color: 0xc4b5fd, emissive: 0x7c3aed, emissiveIntensity: 0.4, transparent: true, opacity: 0.92 });
+  zapperGroup.add(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.48, 12), zapCoreMat));
   const zapLight = new THREE.PointLight(0xa78bfa, 0, 10, 1.5);
   zapperGroup.add(zapLight);
   worldGroup.add(zapperGroup);
@@ -588,6 +690,13 @@ export function buildWorld(scene) {
   tvScreen.rotation.y = Math.PI / 2;
   tvScreen.position.set(-8.21, 1.9, 0.6);
   worldGroup.add(tvScreen);
+  // Sleek soundbar under TV
+  const soundbar = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 0.1, 1.9),
+    new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.3, metalness: 0.6 })
+  );
+  soundbar.position.set(-7.75, 0.74, 0.6);
+  worldGroup.add(soundbar);
 
   // Gray 3-seat couch facing TV (-X)
   const couchMat = new THREE.MeshStandardMaterial({ color: 0x64748b, bumpMap: fabricBump, bumpScale: 0.02, roughness: 0.92 });
@@ -794,6 +903,19 @@ export function buildWorld(scene) {
   const backsplash = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.4), new THREE.MeshStandardMaterial({ map: createTileTexture(), roughness: 0.3 }));
   backsplash.position.set(6.1, 1.72, -6.04);
   worldGroup.add(backsplash);
+  // Stainless toaster & ceramic coffee mug on counter
+  const toaster = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.24, 0.22),
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.18 })
+  );
+  toaster.position.set(4.5, 1.14, -5.65);
+  worldGroup.add(toaster);
+  const mug = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.065, 0.058, 0.14, 12),
+    new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.28 })
+  );
+  mug.position.set(5.05, 1.09, -5.58);
+  worldGroup.add(mug);
 
   const fridge = new THREE.Mesh(
     new THREE.BoxGeometry(1.15, 2.35, 0.98),

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -78,11 +79,49 @@ export class MosquitoGame {
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(window.innerWidth, window.innerHeight),
-        0.18,
-        0.45,
+        0.2,
+        0.48,
         0.92
       );
       this.composer.addPass(this.bloomPass);
+
+      // Subtle cinema color grading: cool twilight shadows, warm golden highlights, gentle lens vignette
+      this.gradePass = new ShaderPass({
+        uniforms: {
+          tDiffuse: { value: null },
+          uTime: { value: 0 },
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform sampler2D tDiffuse;
+          uniform float uTime;
+          varying vec2 vUv;
+          void main() {
+            vec4 tex = texture2D(tDiffuse, vUv);
+            vec3 col = tex.rgb;
+            // Subtle teal-and-amber split toning for cinematic summer night depth
+            float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+            col += (1.0 - lum) * vec3(-0.015, 0.002, 0.028);
+            col += smoothstep(0.42, 1.0, lum) * vec3(0.035, 0.014, -0.018);
+            // Gentle cinema contrast curve
+            col = mix(col, col * col * (3.0 - 2.0 * col), 0.14);
+            // Subtle radial optical vignette
+            vec2 p = vUv - 0.5;
+            float vig = 1.0 - dot(p, p) * 0.52;
+            col *= clamp(vig, 0.72, 1.0);
+            // Delicate organic film grain
+            float grain = (fract(sin(dot(vUv * (uTime * 0.1 + 12.9898), vec2(78.233, 37.719))) * 43758.5453) - 0.5) * 0.014;
+            gl_FragColor = vec4(max(col + grain, 0.0), tex.a);
+          }
+        `,
+      });
+      this.composer.addPass(this.gradePass);
       this.composer.addPass(new OutputPass());
     } catch {
       this.composer = null;
@@ -1239,6 +1278,9 @@ export class MosquitoGame {
       });
     }
 
+    if (this.gradePass) {
+      this.gradePass.uniforms.uTime.value = now * 0.001;
+    }
     if (this.composer) {
       this.composer.render();
     } else {
